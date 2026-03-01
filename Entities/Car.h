@@ -37,6 +37,7 @@ namespace LibOpenNFS {
           public:
             explicit MetaData() = default;
             std::string name = "Unset";
+            glm::vec3 nfs3ModelHalfSize{}; // Unscaled FCE dimensions for original physics.
             std::vector<Dummy> dummies;
             std::vector<Colour> colours;
             std::vector<CarGeometry> meshes;
@@ -66,6 +67,7 @@ namespace LibOpenNFS {
 
             // Suspension (old)
             float suspensionStiffness = 950.f;
+            float originalSuspensionStiffness{1.f};
             float suspensionDamping = 200.f;
             float suspensionCompression = 200.4f;
             float rollInfluence = 0.04f; // Shift CoM

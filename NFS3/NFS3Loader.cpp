@@ -1,4 +1,5 @@
 #include "NFS3Loader.h"
+#include "CollisionData.h"
 
 #include <Common/Logging.h>
 #include <Common/Utils.h>
@@ -6,8 +7,11 @@
 #include <Entities/TrackGeometry.h>
 #include <Entities/TrackSound.h>
 #include <Shared/FSH/FshArchive.h>
+#include <Shared/CARP/PhysicsData.h>
 
 #include <filesystem>
+#include <fstream>
+#include <cmath>
 
 namespace LibOpenNFS::NFS3 {
     Car Loader::LoadCar(std::string const &carBasePath, std::string const &carOutPath) {
@@ -93,6 +97,40 @@ namespace LibOpenNFS::NFS3 {
         track.globalObjects = _ParseCOLModels(colFile, track, frdFile.textureBlocks);
         track.virtualRoad = _ParseVirtualRoad(colFile);
 
+        auto collision = std::make_shared<CollisionData>();
+        collision->virtualRoad = colFile.vroad;
+        std::ifstream heights(trackBasePath + "/simhts.dat", std::ios::binary | std::ios::ate);
+        if (heights) {
+            auto const length = static_cast<std::streamoff>(heights.tellg());
+            ASSERT(length >= 0 && length % sizeof(float) == 0, "Malformed NFS3 simhts.dat");
+            collision->ceilingHeights.resize(static_cast<std::size_t>(length) / sizeof(float));
+            heights.seekg(0);
+            heights.read(reinterpret_cast<char *>(collision->ceilingHeights.data()), length);
+            ASSERT(heights.good(), "Could not read NFS3 simhts.dat");
+            for (float height : collision->ceilingHeights)
+                ASSERT(std::isfinite(height), "Nonfinite NFS3 ceiling height");
+        }
+        collision->objectMeshes = colFile.struct3D;
+        collision->objects = colFile.object;
+        collision->extraObjects = colFile.object2;
+        collision->blockObjects = frdFile.extraObjectBlocks;
+        collision->blocks.reserve(frdFile.trackBlocks.size());
+        for (std::size_t i = 0; i < frdFile.trackBlocks.size(); ++i) {
+            auto const &source = frdFile.trackBlocks[i];
+            CollisionBlock block;
+            block.vertices = source.vert;
+            block.positions = source.posData;
+            block.polygonRoad = source.polyData;
+            block.roadFrames = source.vroadData;
+            block.objectReferences = source.xobj;
+            block.polygons = frdFile.polygonBlocks.at(i).poly;
+            std::copy(std::begin(source.nbdData), std::end(source.nbdData), block.neighbours.begin());
+            block.firstPosition = source.nStartPos;
+            collision->blocks.push_back(std::move(block));
+            collision->polygonObjects.push_back(frdFile.polygonBlocks.at(i).obj);
+        }
+        track.nfs3Collision = std::move(collision);
+
         LogInfo("Track loaded successfully");
 
         return track;
@@ -152,6 +190,7 @@ namespace LibOpenNFS::NFS3 {
         LogInfo("Parsing FCE File into ONFS Structures");
 
         Car::MetaData carMetadata;
+        carMetadata.nfs3ModelHalfSize = fceFile.modelHalfSize;
 
         // Go get car metadata from FEDATA
         carMetadata.name = fedataFile.carName;
@@ -205,14 +244,7 @@ namespace LibOpenNFS::NFS3 {
     }
 
     Car::PhysicsData Loader::_ParsePhysicsData(Shared::CarpFile const &carpFile) {
-        Car::PhysicsData physicsData;
-
-        physicsData.mass = carpFile.mass;
-        physicsData.maxSpeed = carpFile.topSpeedCap * 3.6f; // topSpeedCap is in m/s
-        physicsData.suspensionStiffness = carpFile.suspensionStiffness * 750.f;
-        physicsData.maxBreakingForce = carpFile.maximumBrakingDeceleration * 3.6f;
-
-        return physicsData;
+        return Shared::ToPhysicsData(carpFile);
     }
 
     std::map<uint32_t, TrackTextureAsset> Loader::_ParseTextures(FrdFile const &frdFile, Track const &track) {

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <vector>
 
 #include "../Shared/CAN/CanFile.h"
@@ -11,6 +12,7 @@
 #include "TrackVRoad.h"
 
 namespace LibOpenNFS {
+    namespace NFS3 { struct CollisionData; }
     class Track {
       public:
         Track(NFSVersion _nfsVersion, std::string const &_name, std::string const &_basePath, std::string const &_tag = "");
@@ -28,6 +30,7 @@ namespace LibOpenNFS {
 
         // Geometry
         std::vector<TrackVRoad> virtualRoad;
+        std::shared_ptr<NFS3::CollisionData const> nfs3Collision;
         std::vector<TrackBlock> trackBlocks;
         std::vector<TrackEntity> globalObjects;
     };
