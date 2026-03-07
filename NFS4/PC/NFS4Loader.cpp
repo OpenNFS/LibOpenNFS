@@ -2,6 +2,8 @@
 
 #include "FCE/FceFile.h"
 #include "FRD/AnimBlock.h"
+#include "CollisionData.h"
+#include "HeightsFile.h"
 
 #include <../../Shared/VIV/VivArchive.h>
 #include <Common/Logging.h>
@@ -100,6 +102,16 @@ namespace LibOpenNFS::NFS4 {
         track.trackTextureAssets = _ParseTextures(track);
         std::tie(track.trackBlocks, track.globalObjects) = _ParseFRDModels(frdFile, track);
         track.virtualRoad = _ParseVirtualRoad(frdFile);
+        auto collision = std::make_shared<CollisionData>();
+        collision->virtualRoad = frdFile.vroadBlocks;
+        ASSERT(LoadCeilingHeights(p / "heights.sim",collision->virtualRoad.size(),collision->ceilingHeights),
+               "Could not load High Stakes ceiling heights: " << p);
+        collision->blocks.reserve(frdFile.trackBlocks.size());
+        for (auto const &block : frdFile.trackBlocks) {
+            collision->blocks.push_back({block.header,block.vertices,block.polyVroadData,
+                                        block.polygonData,block.xobj,block.xobj2});
+        }
+        track.nfs4Collision = std::move(collision);
 
         LogInfo("Track loaded successfully");
 
