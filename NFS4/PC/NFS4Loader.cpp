@@ -104,8 +104,13 @@ namespace LibOpenNFS::NFS4 {
         track.virtualRoad = _ParseVirtualRoad(frdFile);
         auto collision = std::make_shared<CollisionData>();
         collision->virtualRoad = frdFile.vroadBlocks;
+        collision->animatedObjects = CollectAnimatedObjects(frdFile);
         ASSERT(LoadCeilingHeights(p / "heights.sim",collision->virtualRoad.size(),collision->ceilingHeights),
                "Could not load High Stakes ceiling heights: " << p);
+        ASSERT(LoadSpeedFile(p / "spdfa.bin",collision->virtualRoad.size(),collision->forwardSpeed),
+               "Could not load High Stakes forward speed data: " << p);
+        ASSERT(LoadSpeedFile(p / "spdra.bin",collision->virtualRoad.size(),collision->reverseSpeed),
+               "Could not load High Stakes reverse speed data: " << p);
         collision->blocks.reserve(frdFile.trackBlocks.size());
         for (auto const &block : frdFile.trackBlocks) {
             collision->blocks.push_back({block.header,block.vertices,block.polyVroadData,
@@ -170,6 +175,8 @@ namespace LibOpenNFS::NFS4 {
     Car::MetaData Loader::_ParseAssetData(FceFile const &fceFile, FedataFile const &fedataFile, NFSVersion version) {
         LogInfo("Parsing FCE File into ONFS Structures");
         Car::MetaData carMetadata;
+        carMetadata.nfs4ModelHalfSize = fceFile.modelHalfSize;
+        carMetadata.nfs4RearEngine = fedataFile.engineLocation != 0;
 
         // Go get car metadata from FEDATA
         carMetadata.name = fedataFile.menuName;
@@ -438,77 +445,75 @@ namespace LibOpenNFS::NFS4 {
         }
 
         // Global Objects
-        for (size_t globalObjBlockIdx{0}; globalObjBlockIdx < frdFile.globalObjects.size(); ++globalObjBlockIdx) {
-            for (auto &globalObject : frdFile.globalObjects) {
-                // Iterate through objects in objpoly block up to num objects
-                for (uint32_t objectIdx{0}; objectIdx < globalObject.nObjects; ++objectIdx) {
-                    // Mesh Data
-                    std::vector<glm::vec3> extraObjectVerts;
-                    std::vector<glm::vec4> extraObjectShadingData;
-                    std::vector<uint32_t> vertexIndices;
-                    std::vector<uint32_t> textureIndices;
-                    std::vector<glm::vec2> xobj_uvs;
-                    std::vector<glm::vec3> normals;
-                    uint32_t accumulatedObjectFlags{0u};
+        for (auto &globalObject : frdFile.globalObjects) {
+            // Iterate through objects in objpoly block up to num objects
+            for (uint32_t objectIdx{0}; objectIdx < globalObject.nObjects; ++objectIdx) {
+                // Mesh Data
+                std::vector<glm::vec3> extraObjectVerts;
+                std::vector<glm::vec4> extraObjectShadingData;
+                std::vector<uint32_t> vertexIndices;
+                std::vector<uint32_t> textureIndices;
+                std::vector<glm::vec2> xobj_uvs;
+                std::vector<glm::vec3> normals;
+                uint32_t accumulatedObjectFlags{0u};
 
-                    // Get the Extra object data for this trackblock object from the global xobj table
-                    auto const &object{globalObject.objectBlocks.at(objectIdx)};
-                    auto const &objectHeader{globalObject.objectHeaders.at(objectIdx)};
+                // Get the Extra object data for this trackblock object from the global xobj table
+                auto const &object{globalObject.objectBlocks.at(objectIdx)};
+                auto const &objectHeader{globalObject.objectHeaders.at(objectIdx)};
 
-                    std::vector<AnimKeyframe> AnimKeyframes;
-                    uint16_t animDelay;
-                    if (objectHeader.type == XObjHeader::Type::ANIMATED) {
-                        auto animBlock = static_cast<AnimBlock const *>(object.get());
-                        AnimKeyframes = animBlock->keyframes;
-                        animDelay = animBlock->delay;
+                std::vector<AnimKeyframe> AnimKeyframes;
+                uint16_t animDelay{};
+                if (objectHeader.type == XObjHeader::Type::ANIMATED) {
+                    auto animBlock = static_cast<AnimBlock const *>(object.get());
+                    AnimKeyframes = animBlock->keyframes;
+                    animDelay = animBlock->delay;
+                }
+
+                for (uint32_t vertIdx{0}; vertIdx < objectHeader.nVertices; ++vertIdx) {
+                    extraObjectVerts.emplace_back(object->vertices[vertIdx] * TRACK_SCALE_FACTOR);
+                    extraObjectShadingData.emplace_back(TextureUtils::ShadingDataToVec4(object->shadingVertices[vertIdx]));
+                }
+
+                for (uint32_t polyIdx{0}; polyIdx < objectHeader.nPolygons; ++polyIdx) {
+                    auto const &polygon{object->polygons.at(polyIdx)};
+
+                    // Store into the track texture map if referenced by a polygon
+                    if (!track.trackTextureAssets.contains(polygon.texture_id())) {
+                        LogWarning("Texture: %d doesn't exist in loaded texture map, dummying", polygon.texture_id());
+                        track.trackTextureAssets[polygon.texture_id()] =
+                            TrackTextureAsset(polygon.texture_id(), UINT32_MAX, UINT32_MAX, "", "");
                     }
 
-                    for (uint32_t vertIdx{0}; vertIdx < objectHeader.nVertices; ++vertIdx) {
-                        extraObjectVerts.emplace_back(object->vertices[vertIdx] * TRACK_SCALE_FACTOR);
-                        extraObjectShadingData.emplace_back(TextureUtils::ShadingDataToVec4(object->shadingVertices[vertIdx]));
+                    /// Convert the UV's into ONFS space, to enable tiling/mirroring etc based on NFS texture
+                    // flags
+                    TrackTextureAsset trackTextureAsset{track.trackTextureAssets.at(polygon.texture_id())};
+                    std::vector<glm::vec2> temp_uvs{{1.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 0.0f}};
+                    std::vector<glm::vec2> transformedUVs{trackTextureAsset.ScaleUVs(
+                        temp_uvs, false, !polygon.invert(), polygon.rotate(), polygon.mirror_x(), polygon.mirror_y())};
+                    xobj_uvs.insert(xobj_uvs.end(), transformedUVs.begin(), transformedUVs.end());
+
+                    glm::vec3 const normal{
+                        Utils::CalculateQuadNormal(extraObjectVerts[polygon.vertex[0]], extraObjectVerts[polygon.vertex[1]],
+                                                   extraObjectVerts[polygon.vertex[2]], extraObjectVerts[polygon.vertex[3]])};
+
+                    // Two triangles per raw quad, hence 6 vertices. Normal data and texture index required
+                    // per-vertex.
+                    for (auto &quadToTriVertNumber : quadToTriVertNumbers) {
+                        normals.emplace_back(normal);
+                        vertexIndices.emplace_back(polygon.vertex[quadToTriVertNumber]);
+                        textureIndices.emplace_back(polygon.texture_id());
                     }
 
-                    for (uint32_t polyIdx{0}; polyIdx < objectHeader.nPolygons; ++polyIdx) {
-                        auto const &polygon{object->polygons.at(polyIdx)};
-
-                        // Store into the track texture map if referenced by a polygon
-                        if (!track.trackTextureAssets.contains(polygon.texture_id())) {
-                            LogWarning("Texture: %d doesn't exist in loaded texture map, dummying", polygon.texture_id());
-                            track.trackTextureAssets[polygon.texture_id()] =
-                                TrackTextureAsset(polygon.texture_id(), UINT32_MAX, UINT32_MAX, "", "");
-                        }
-
-                        /// Convert the UV's into ONFS space, to enable tiling/mirroring etc based on NFS texture
-                        // flags
-                        TrackTextureAsset trackTextureAsset{track.trackTextureAssets.at(polygon.texture_id())};
-                        std::vector<glm::vec2> temp_uvs{{1.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 0.0f}};
-                        std::vector<glm::vec2> transformedUVs{trackTextureAsset.ScaleUVs(
-                            temp_uvs, false, !polygon.invert(), polygon.rotate(), polygon.mirror_x(), polygon.mirror_y())};
-                        xobj_uvs.insert(xobj_uvs.end(), transformedUVs.begin(), transformedUVs.end());
-
-                        glm::vec3 const normal{
-                            Utils::CalculateQuadNormal(extraObjectVerts[polygon.vertex[0]], extraObjectVerts[polygon.vertex[1]],
-                                                       extraObjectVerts[polygon.vertex[2]], extraObjectVerts[polygon.vertex[3]])};
-
-                        // Two triangles per raw quad, hence 6 vertices. Normal data and texture index required
-                        // per-vertex.
-                        for (auto &quadToTriVertNumber : quadToTriVertNumbers) {
-                            normals.emplace_back(normal);
-                            vertexIndices.emplace_back(polygon.vertex[quadToTriVertNumber]);
-                            textureIndices.emplace_back(polygon.texture_id());
-                        }
-
-                        accumulatedObjectFlags |= polygon.texflags;
-                    }
-                    glm::vec3 extraObjectCenter{objectHeader.pt * TRACK_SCALE_FACTOR};
-                    auto extraObjectModel{TrackGeometry(extraObjectVerts, normals, xobj_uvs, textureIndices, vertexIndices,
-                                                        extraObjectShadingData, extraObjectCenter)};
-                    if (AnimKeyframes.empty()) {
-                        globalObjects.emplace_back(objectIdx, EntityType::GLOBAL, extraObjectModel, accumulatedObjectFlags);
-                    } else {
-                        globalObjects.emplace_back(objectIdx, EntityType::GLOBAL, extraObjectModel, AnimKeyframes, animDelay,
-                                                   accumulatedObjectFlags);
-                    }
+                    accumulatedObjectFlags |= polygon.texflags;
+                }
+                glm::vec3 extraObjectCenter{objectHeader.pt * TRACK_SCALE_FACTOR};
+                auto extraObjectModel{TrackGeometry(extraObjectVerts, normals, xobj_uvs, textureIndices, vertexIndices,
+                                                    extraObjectShadingData, extraObjectCenter)};
+                if (AnimKeyframes.empty()) {
+                    globalObjects.emplace_back(static_cast<uint32_t>(globalObjects.size()), EntityType::GLOBAL, extraObjectModel, accumulatedObjectFlags);
+                } else {
+                    globalObjects.emplace_back(static_cast<uint32_t>(globalObjects.size()), EntityType::GLOBAL, extraObjectModel, AnimKeyframes, animDelay,
+                                               accumulatedObjectFlags);
                 }
             }
         }

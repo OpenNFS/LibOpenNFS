@@ -5,6 +5,7 @@
 namespace LibOpenNFS::NFS4 {
     static constexpr uint32_t COLOUR_TABLE_OFFSET = 0x043C;
     static constexpr uint32_t MENU_NAME_FILEPOS_OFFSET = 0x03C8;
+    static constexpr uint32_t ENGINE_LOCATION_OFFSET = 0x03BB;
 
     class FedataFile : IRawData {
       public:
@@ -15,6 +16,7 @@ namespace LibOpenNFS::NFS4 {
 
         std::string menuName;
         std::vector<std::string> primaryColourNames;
+        uint8_t engineLocation{}; // 0 front, 1 mid, 2 rear; physics treats nonzero as rear impact damage.
 
       private:
         bool _SerializeIn(std::ifstream &ifstream) override;

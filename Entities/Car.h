@@ -38,6 +38,8 @@ namespace LibOpenNFS {
             explicit MetaData() = default;
             std::string name = "Unset";
             glm::vec3 nfs3ModelHalfSize{}; // Unscaled FCE dimensions for original physics.
+            glm::vec3 nfs4ModelHalfSize{};
+            bool nfs4RearEngine{}; // Includes mid-engine cars: original rear-impact damage gate.
             std::vector<Dummy> dummies;
             std::vector<Colour> colours;
             std::vector<CarGeometry> meshes;

@@ -19,6 +19,10 @@ namespace LibOpenNFS::NFS4 {
     }
 
     bool FedataFile::_SerializeIn(std::ifstream &ifstream) {
+        // 0x00473d20 copies the FEData payload after its two-byte header;
+        // 0x00472fd0 reads runtime offset 0x3b9, hence file offset 0x3bb.
+        ifstream.seekg(ENGINE_LOCATION_OFFSET, std::ios::beg);
+        onfs_check(safe_read(ifstream, engineLocation));
         // TODO: Hugely incomplete. Old style parser shoehorned into new format, need all structs. No seekg. /AS
         // Go get the offset of car name
         uint32_t menuNameOffset = 0;
