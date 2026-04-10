@@ -188,7 +188,11 @@ namespace LibOpenNFS::NFS4 {
             }
             auto [Hp, Sp, Bp, Tp] = fceFile.primaryColours[colourIdx];
             auto [Hs, Ss, Bs, Ts] = fceFile.secondaryColours[colourIdx];
-            Car::Colour originalPrimaryColour(fedataFile.primaryColourNames[colourIdx], TextureUtils::HSLToRGB(glm::vec4(Hp, Sp, Bp, Tp)),
+            // Bonus cars such as KNOC have more FCE paint definitions than
+            // FEData names. An absent name does not remove the original paint.
+            std::string const colourName = colourIdx < fedataFile.primaryColourNames.size() ?
+                fedataFile.primaryColourNames[colourIdx] : std::string{};
+            Car::Colour originalPrimaryColour(colourName, TextureUtils::HSLToRGB(glm::vec4(Hp, Sp, Bp, Tp)),
                                               TextureUtils::HSLToRGB(glm::vec4(Hs, Ss, Bs, Ts)));
             carMetadata.colours.emplace_back(originalPrimaryColour);
         }
