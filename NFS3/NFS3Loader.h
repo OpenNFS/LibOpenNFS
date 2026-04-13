@@ -22,6 +22,7 @@
 #include "TEXT/TextFile.h"
 #include "Shared/CARP/CarpFile.h"
 #include "Shared/HRZ/HrzFile.h"
+#include "Shared/HRZ/TrackSky.h"
 
 namespace LibOpenNFS::NFS3 {
     constexpr glm::vec3 TRACK_SCALE_FACTOR(-1, 1, 1);

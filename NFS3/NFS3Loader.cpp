@@ -76,7 +76,6 @@ namespace LibOpenNFS::NFS3 {
         FrdFile frdFile;
         ColFile colFile;
         Shared::CanFile canFile;
-        Shared::HrzFile hrzFile;
         SpeedsFile speedFile;
 
         // Load FRD file to get track block specific data
@@ -86,7 +85,7 @@ namespace LibOpenNFS::NFS3 {
         // Load camera intro/outro animation data
         ASSERT(Shared::CanFile::Load(canPath, canFile), "Could not load CAN file (camera animation): " << canPath);
         // Load HRZ Data
-        ASSERT(Shared::HrzFile::Load(hrzPath, hrzFile), "Could not load HRZ file (skybox/lighting):" << hrzPath);
+        track.sky = std::make_shared<Shared::TrackSky>(Shared::LoadNFS3Sky(track.texturePath,trackBasePath+"/sky.fsh",hrzPath));
         // Load AI speed data
         ASSERT(SpeedsFile::Load(binPath, speedFile), "Could not load speedsf.bin file (AI vroad speeds:" << binPath);
 

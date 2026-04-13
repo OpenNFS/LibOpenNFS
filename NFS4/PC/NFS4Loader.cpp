@@ -10,6 +10,7 @@
 #include <Common/Utils.h>
 #include <Shared/FSH/FshArchive.h>
 #include <Shared/CARP/PhysicsData.h>
+#include <Shared/HRZ/TrackSky.h>
 
 #include <sstream>
 
@@ -98,6 +99,7 @@ namespace LibOpenNFS::NFS4 {
         ASSERT(Shared::CanFile::Load(canPath, canFile), "Could not load CAN file (camera animation): " << canPath);
 
         track.nBlocks = frdFile.nBlocks;
+        track.sky = std::make_shared<Shared::TrackSky>(Shared::LoadNFS4Sky(p/"sky.qfs",p/"tr.ini"));
         track.cameraAnimation = canFile.animPoints;
         track.trackTextureAssets = _ParseTextures(track);
         std::tie(track.trackBlocks, track.globalObjects) = _ParseFRDModels(frdFile, track);

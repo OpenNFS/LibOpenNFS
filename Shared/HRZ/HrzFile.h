@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../../Common/IRawData.h"
+#include "HorizonSettings.h"
 
 namespace LibOpenNFS::Shared {
     class HrzFile : IRawData {
@@ -11,6 +12,7 @@ namespace LibOpenNFS::Shared {
 
         glm::vec3 skyTopColour;
         glm::vec3 skyBottomColour;
+        HorizonSettings horizon;
 
       private:
         bool _SerializeIn(std::ifstream &ifstream) override;

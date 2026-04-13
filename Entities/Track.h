@@ -12,6 +12,7 @@
 #include "TrackVRoad.h"
 
 namespace LibOpenNFS {
+    namespace Shared { struct TrackSky; }
     namespace NFS3 { struct CollisionData; }
     namespace NFS4 { struct CollisionData; }
     class Track {
@@ -33,6 +34,7 @@ namespace LibOpenNFS {
         std::vector<TrackVRoad> virtualRoad;
         std::shared_ptr<NFS3::CollisionData const> nfs3Collision;
         std::shared_ptr<NFS4::CollisionData const> nfs4Collision;
+        std::shared_ptr<Shared::TrackSky const> sky;
         std::vector<TrackBlock> trackBlocks;
         std::vector<TrackEntity> globalObjects;
     };
