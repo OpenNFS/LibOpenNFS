@@ -59,6 +59,7 @@ set(LIBOPENNFS_SOURCES
         NFS4/PC/FRD/SpecialBlock.cpp
         NFS4/PC/TEXT/TextFile.cpp
         Shared/CAN/CanFile.cpp
+        Shared/Audio/EaAudioStream.cpp
         Shared/CARP/CarpFile.cpp
         Shared/FSH/QfsCompression.cpp
         Shared/FSH/FshTexture.cpp
