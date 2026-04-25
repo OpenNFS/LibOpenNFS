@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.15)
 
-project(LibOpenNFS VERSION 0.0.2 LANGUAGES CXX)
+project(LibOpenNFS VERSION 0.0.2 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 
 file(GLOB CRP_LIB_SOURCES
@@ -60,6 +60,10 @@ set(LIBOPENNFS_SOURCES
         NFS4/PC/TEXT/TextFile.cpp
         Shared/CAN/CanFile.cpp
         Shared/Audio/EaAudioStream.cpp
+        Shared/Audio/EaAudioHeader.cpp
+        Shared/Audio/EaSoundBank.cpp
+        Shared/Audio/MicroTalk.cpp
+        lib/utk/utkdec.c
         Shared/CARP/CarpFile.cpp
         Shared/FSH/QfsCompression.cpp
         Shared/FSH/FshTexture.cpp

@@ -1,16 +1,11 @@
 #pragma once
+#include "AudioFormat.h"
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <vector>
 
 namespace LibOpenNFS::Shared {
-    struct AudioFormat {
-        std::uint32_t sampleRate{};
-        std::uint16_t channels{};
-        std::uint32_t sampleFrames{};
-    };
-
     // One independently seekable SCHl stream, either an ASF file or a section
     // in an interactive MUS file. Output is interleaved signed 16-bit PCM.
     // Owns its file; no playback device or race/music policy belongs here.
