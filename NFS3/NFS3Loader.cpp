@@ -331,7 +331,8 @@ namespace LibOpenNFS::NFS3 {
             }
             for (uint32_t soundNum = 0; soundNum < rawTrackBlock.nSoundsrc; ++soundNum) {
                 glm::vec3 soundCenter{Utils::FixedToFloat(rawTrackBlock.soundsrc[soundNum].refpoint) * TRACK_SCALE_FACTOR};
-                trackBlock.sounds.emplace_back(soundNum, soundCenter, rawTrackBlock.soundsrc[soundNum].type);
+                trackBlock.sounds.emplace_back(soundNum, soundCenter, rawTrackBlock.soundsrc[soundNum].type,
+                                               rawTrackBlock.soundsrc[soundNum].refpoint);
             }
 
             // Get Trackblock roadVertices and per-vertex shading data

@@ -39,6 +39,12 @@ namespace LibOpenNFS::Shared {
             if (length<=4) {
                 for (unsigned i=0; i<length; ++i) value=(value<<8)|bytes[cursor+i];
                 result.properties[code]=value;
+                if (code<0x26) {
+                    auto signedValue=value;
+                    if (length && length<4 && (bytes[cursor]&0x80))
+                        signedValue|=std::numeric_limits<std::uint32_t>::max()<<(length*8);
+                    result.controlProperties.push_back({code,std::bit_cast<std::int32_t>(signedValue)});
+                }
             } else if (code>=0x80 && code<=0x89) throw std::runtime_error("Oversized EA audio format field");
             cursor+=length;
             switch (code) {
