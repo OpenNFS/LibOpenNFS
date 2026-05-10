@@ -73,14 +73,28 @@ namespace LibOpenNFS::Shared {
         : m_file(path,std::ios::binary), m_fileSize(std::filesystem::file_size(path)) {
         if (!m_file || offset>=m_fileSize) throw std::runtime_error("Cannot open EA audio stream");
         m_file.seekg(static_cast<std::streamoff>(offset));
+        ReadHeader();
+    }
+
+    void EaAudioStream::ReadHeader() {
         std::uint32_t tag{};
         auto const header=ReadChunk(tag);
         if (tag!=HeaderTag) throw std::runtime_error("Expected EA audio stream header");
         auto const settings=ParseEaAudioHeader(header);
         m_format=settings.format;
-        if (settings.codec!=7 || m_format.channels!=2)
+        m_codec=settings.codec;
+        m_bitsPerSample=settings.bitsPerSample;
+        if ((m_codec!=7 && !(m_codec==0 && m_bitsPerSample==16)) || m_format.channels!=2)
             throw std::runtime_error("Unsupported EA ADPCM stream codec or channels");
         m_dataStart=static_cast<std::uint64_t>(m_file.tellg());
+    }
+
+    bool EaAudioStream::NextSection() {
+        if (!m_finished) throw std::runtime_error("Music section has not finished");
+        if (static_cast<std::uint64_t>(m_file.tellg())==m_fileSize) return false;
+        ReadHeader();
+        Rewind();
+        return true;
     }
 
     void EaAudioStream::Rewind() {
@@ -102,7 +116,12 @@ namespace LibOpenNFS::Shared {
             } else if (tag==DataTag) {
                 auto const frames=Little32(bytes,0);
                 if (frames>m_format.sampleFrames-m_framesRead) throw std::runtime_error("EA audio exceeds declared sample count");
-                Decode(bytes,samples);
+                if (m_codec==7) Decode(bytes,samples);
+                else {
+                    if (std::uint64_t(frames)*4+4!=bytes.size()) throw std::runtime_error("Invalid stereo PCM music block");
+                    samples.resize(std::size_t(frames)*2);
+                    for (std::size_t i=0;i<samples.size();++i) samples[i]=Signed16(bytes,4+i*2);
+                }
                 m_framesRead+=frames;
                 ++m_blocksRead;
                 return true;

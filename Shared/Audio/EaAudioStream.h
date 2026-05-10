@@ -15,12 +15,16 @@ namespace LibOpenNFS::Shared {
         AudioFormat const &Format() const { return m_format; }
         bool ReadBlock(std::vector<std::int16_t> &samples);
         void Rewind();
+        // Advance through independently encoded sections in a linear MUS song.
+        bool NextSection();
       private:
         std::ifstream m_file;
         AudioFormat m_format;
         std::uint64_t m_fileSize{}, m_dataStart{};
         std::uint32_t m_framesRead{}, m_blocksRead{}, m_expectedBlocks{};
         bool m_finished{};
+        std::uint32_t m_codec{}, m_bitsPerSample{};
+        void ReadHeader();
         std::vector<std::uint8_t> ReadChunk(std::uint32_t &tag);
     };
 }

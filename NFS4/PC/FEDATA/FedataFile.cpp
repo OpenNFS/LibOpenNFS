@@ -19,6 +19,14 @@ namespace LibOpenNFS::NFS4 {
     }
 
     bool FedataFile::_SerializeIn(std::ifstream &ifstream) {
+        // Runtime FEData starts two bytes after the file header. Original
+        // accessors 0x472920, 0x4729a0..0x472ec3 and 0x473030 use these fields.
+        ifstream.seekg(SERIAL_OFFSET, std::ios::beg);
+        onfs_check(safe_read(ifstream, serial));
+        ifstream.seekg(VEHICLE_FLAGS_OFFSET, std::ios::beg);
+        onfs_check(safe_read(ifstream, vehicleFlags));
+        ifstream.seekg(VEHICLE_CLASS_OFFSET, std::ios::beg);
+        onfs_check(safe_read(ifstream, vehicleClass));
         // 0x00473d20 copies the FEData payload after its two-byte header;
         // 0x00472fd0 reads runtime offset 0x3b9, hence file offset 0x3bb.
         ifstream.seekg(ENGINE_LOCATION_OFFSET, std::ios::beg);
