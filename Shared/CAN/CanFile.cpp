@@ -24,7 +24,7 @@ namespace LibOpenNFS::Shared {
         onfs_check(safe_read(ifstream, type));
         onfs_check(safe_read(ifstream, struct3D));
         onfs_check(safe_read(ifstream, animLength));
-        onfs_check(safe_read(ifstream, unknown));
+        onfs_check(safe_read(ifstream, ticksPerFrame));
 
         animPoints.resize(animLength);
         onfs_check(safe_read(ifstream, animPoints));
@@ -37,7 +37,7 @@ namespace LibOpenNFS::Shared {
         ofstream.write((char *)&type, sizeof(uint8_t));
         ofstream.write((char *)&struct3D, sizeof(uint8_t));
         ofstream.write((char *)&animLength, sizeof(uint16_t));
-        ofstream.write((char *)&unknown, sizeof(uint16_t));
+        ofstream.write((char *)&ticksPerFrame, sizeof(uint16_t));
         ofstream.write((char *)animPoints.data(), sizeof(CameraAnimPoint) * animLength);
         ofstream.close();
     }

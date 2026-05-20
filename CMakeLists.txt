@@ -69,6 +69,7 @@ set(LIBOPENNFS_SOURCES
         Shared/FSH/FshTexture.cpp
         Shared/FSH/FshArchive.cpp
         Shared/HRZ/HrzFile.cpp
+        Shared/GF/GfxFont.cpp
         Shared/VIV/VivArchive.cpp)
 
 add_library(${PROJECT_NAME})

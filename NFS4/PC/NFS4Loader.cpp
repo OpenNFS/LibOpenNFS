@@ -101,6 +101,7 @@ namespace LibOpenNFS::NFS4 {
         track.nBlocks = frdFile.nBlocks;
         track.sky = std::make_shared<Shared::TrackSky>(Shared::LoadNFS4Sky(p/"sky.qfs",p/"tr.ini"));
         track.cameraAnimation = canFile.animPoints;
+        track.cameraAnimationTicksPerFrame = canFile.ticksPerFrame;
         track.trackTextureAssets = _ParseTextures(track);
         std::tie(track.trackBlocks, track.globalObjects) = _ParseFRDModels(frdFile, track);
         track.virtualRoad = _ParseVirtualRoad(frdFile);

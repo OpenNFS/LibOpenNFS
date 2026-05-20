@@ -77,6 +77,7 @@ namespace LibOpenNFS::NFS2 {
 
         track.nBlocks = trkFile.nBlocks;
         track.cameraAnimation = canFile.animPoints;
+        track.cameraAnimationTicksPerFrame = canFile.ticksPerFrame;
         track.trackTextureAssets = _ParseTextures(track);
         track.trackBlocks = _ParseTRKModels(trkFile, colFile, track);
         track.globalObjects = _ParseCOLModels(colFile, track);

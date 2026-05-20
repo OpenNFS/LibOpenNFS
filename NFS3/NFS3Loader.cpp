@@ -91,6 +91,7 @@ namespace LibOpenNFS::NFS3 {
 
         track.nBlocks = frdFile.nBlocks;
         track.cameraAnimation = canFile.animPoints;
+        track.cameraAnimationTicksPerFrame = canFile.ticksPerFrame;
         track.trackTextureAssets = _ParseTextures(frdFile, track);
         track.trackBlocks = _ParseFRDModels(frdFile, track);
         track.globalObjects = _ParseCOLModels(colFile, track, frdFile.textureBlocks);

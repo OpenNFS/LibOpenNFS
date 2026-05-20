@@ -15,9 +15,10 @@ namespace LibOpenNFS::Shared {
         static bool Load(std::string const &canPath, CanFile &canFile);
         static void Save(std::string const &canPath, CanFile &canFile);
 
-        uint16_t size;
-        uint8_t type, struct3D;
-        uint16_t animLength, unknown;
+        uint16_t size{};
+        uint8_t type{}, struct3D{};
+        uint16_t animLength{};
+        uint16_t ticksPerFrame{}; // NFS3 playback uses 6 when this is 0 or greater than 400.
         std::vector<CameraAnimPoint> animPoints;
 
       private:
