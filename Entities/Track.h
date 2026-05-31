@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../Shared/CAN/CanFile.h"
+#include "../Shared/HRZ/TrackWeather.h"
 #include "TrackBlock.h"
 #include "TrackEntity.h"
 #include "TrackTextureAsset.h"
@@ -26,6 +27,7 @@ namespace LibOpenNFS {
         std::string basePath;
         std::string texturePath;
         std::string tag;
+        Shared::TrackConditions conditions;
         uint32_t nBlocks{0};
         std::vector<Shared::CameraAnimPoint> cameraAnimation;
         uint16_t cameraAnimationTicksPerFrame{6};

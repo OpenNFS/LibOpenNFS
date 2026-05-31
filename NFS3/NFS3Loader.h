@@ -31,7 +31,7 @@ namespace LibOpenNFS::NFS3 {
     class Loader {
       public:
         static Car LoadCar(std::string const &carBasePath, std::string const &carOutPath);
-        static Track LoadTrack(std::string const &trackBasePath);
+        static Track LoadTrack(std::string const &trackBasePath, Shared::TrackConditions conditions = {});
 
         static FedataFile LoadCarMenuData(std::string const &carBasePath, std::string const &carOutPath);
         static TextFile LoadMenuText(std::string const &textBasePath);

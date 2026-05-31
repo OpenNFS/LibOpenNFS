@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HrzFile.h"
+#include "TrackWeather.h"
 #include "../FSH/FshArchive.h"
 #include <array>
 #include <algorithm>
@@ -15,6 +16,7 @@ namespace LibOpenNFS::Shared {
     };
     struct TrackSky {
         HorizonSettings horizon;
+        TrackWeather weather;
         SkyImage panorama, clouds, sun;
     };
 
@@ -43,13 +45,15 @@ namespace LibOpenNFS::Shared {
     }
 
     inline TrackSky LoadNFS3Sky(std::filesystem::path const &trackTextures,
-                                std::filesystem::path const &skyTextures, std::filesystem::path const &hrz) {
+                                std::filesystem::path const &skyTextures, std::filesystem::path const &hrz,
+                                TrackConditions conditions = {}) {
         FshArchive track, sky;
         HrzFile settings;
         if (!track.Load(trackTextures.string()) || !sky.Load(skyTextures.string()) || !HrzFile::Load(hrz.string(),settings))
             throw std::runtime_error("Cannot load NFS3 track sky: " + hrz.string());
         TrackSky result;
         result.horizon = settings.horizon;
+        result.weather = LoadTrackWeather(hrz);
         if (result.horizon.hasImage) {
             std::array<FshTexture const *,8> sectors;
             if (track.TextureCount()<8) throw std::runtime_error("Missing NFS3 horizon sectors");
@@ -57,8 +61,9 @@ namespace LibOpenNFS::Shared {
             for (unsigned i=0; i<8; ++i) sectors[i]=&track.GetTexture(i);
             result.panorama = JoinHorizon(sectors);
         }
-        result.clouds = SkyTexture(sky.GetTexture("CLDD"));
-        result.sun = SkyTexture(sky.GetTexture("SUND"));
+        result.clouds = SkyTexture(sky.GetTexture(conditions.weather ? (conditions.night ? "CLWN" : "CLWD") :
+                                                           (conditions.night ? "CLDN" : "CLDD")));
+        result.sun = SkyTexture(sky.GetTexture(conditions.weather ? "SUNW" : (conditions.night ? "SUNN" : "SUND")));
         return result;
     }
 
@@ -132,18 +137,22 @@ namespace LibOpenNFS::Shared {
         return result;
     }
 
-    inline TrackSky LoadNFS4Sky(std::filesystem::path const &archivePath, std::filesystem::path const &ini) {
+    inline TrackSky LoadNFS4Sky(std::filesystem::path const &archivePath, std::filesystem::path const &ini,
+                                TrackConditions conditions = {}) {
         FshArchive archive;
         if (!archive.Load(archivePath.string())) throw std::runtime_error("Cannot load NFS4 sky: "+archive.LastError());
         TrackSky result;
         result.horizon = LoadNFS4Horizon(ini);
+        result.weather = LoadTrackWeather(ini);
         if (result.horizon.hasImage) {
             std::array<FshTexture const *,8> sectors;
-            for (unsigned i=0; i<8; ++i) sectors[i]=archive.GetTexture("HDC"+std::to_string(i));
+            for (unsigned i=0; i<8; ++i) sectors[i]=archive.GetTexture(std::string(conditions.night ? "HN" : "HD") +
+                (conditions.weather ? "W" : "C") + std::to_string(i));
             result.panorama = ExpandNFS4Horizon(JoinHorizon(sectors),result.horizon.mirror);
         }
-        result.clouds = SkyTexture(archive.GetTexture("CLDD"));
-        result.sun = SkyTexture(archive.GetTexture("SUND"));
+        result.clouds = SkyTexture(archive.GetTexture(conditions.weather ? (conditions.night ? "CLWN" : "CLWD") :
+                                                               (conditions.night ? "CLDN" : "CLDD")));
+        result.sun = SkyTexture(archive.GetTexture(conditions.weather ? "SUNW" : (conditions.night ? "SUNN" : "SUND")));
         return result;
     }
 }

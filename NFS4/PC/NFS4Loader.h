@@ -16,7 +16,7 @@ namespace LibOpenNFS::NFS4 {
     class Loader {
       public:
         static Car LoadCar(std::string const &carBasePath, std::string const &carOutPath, NFSVersion version);
-        static Track LoadTrack(std::string const &trackBasePath);
+        static Track LoadTrack(std::string const &trackBasePath, Shared::TrackConditions conditions = {});
 
         static FedataFile LoadCarMenuData(std::string const &carBasePath, std::string const &carOutPath, NFSVersion version);
         static TextFile LoadMenuText(std::string const &textBasePath);

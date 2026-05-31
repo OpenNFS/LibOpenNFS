@@ -75,7 +75,7 @@ namespace LibOpenNFS::NFS4 {
         return Car(carData, version, carName, carPhysicsData);
     }
 
-    Track Loader::LoadTrack(std::string const &trackBasePath) {
+    Track Loader::LoadTrack(std::string const &trackBasePath, Shared::TrackConditions conditions) {
         LogInfo("Loading Track located at %s", trackBasePath.c_str());
         std::filesystem::path p(trackBasePath);
         std::string trackName = p.filename().string();
@@ -86,6 +86,8 @@ namespace LibOpenNFS::NFS4 {
             trackNameStripped.replace(pos, strip.size(), "");
         }
         Track track(NFSVersion::NFS_4, trackNameStripped, trackBasePath, trackName);
+        track.conditions = conditions;
+        auto const conditionSuffix = Shared::TrackConditionSuffix(conditions.night, conditions.weather);
 
         frdPath = trackBasePath + "/" + "tr.frd";
         canPath = trackBasePath + "/" + "tr00.can";
@@ -99,7 +101,7 @@ namespace LibOpenNFS::NFS4 {
         ASSERT(Shared::CanFile::Load(canPath, canFile), "Could not load CAN file (camera animation): " << canPath);
 
         track.nBlocks = frdFile.nBlocks;
-        track.sky = std::make_shared<Shared::TrackSky>(Shared::LoadNFS4Sky(p/"sky.qfs",p/"tr.ini"));
+        track.sky = std::make_shared<Shared::TrackSky>(Shared::LoadNFS4Sky(p/"sky.qfs",p/("tr"+conditionSuffix+".ini"),conditions));
         track.cameraAnimation = canFile.animPoints;
         track.cameraAnimationTicksPerFrame = canFile.ticksPerFrame;
         track.trackTextureAssets = _ParseTextures(track);

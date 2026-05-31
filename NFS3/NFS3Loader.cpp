@@ -55,7 +55,7 @@ namespace LibOpenNFS::NFS3 {
         return Car(carData, NFSVersion::NFS_3, carName, carPhysicsData);
     }
 
-    Track Loader::LoadTrack(std::string const &trackBasePath) {
+    Track Loader::LoadTrack(std::string const &trackBasePath, Shared::TrackConditions conditions) {
         LogInfo("Loading Track located at %s", trackBasePath.c_str());
         std::filesystem::path p(trackBasePath);
         std::string trackName = p.filename().string();
@@ -66,11 +66,13 @@ namespace LibOpenNFS::NFS3 {
             trackNameStripped.replace(pos, strip.size(), "");
         }
         Track track(NFSVersion::NFS_3, trackNameStripped, trackBasePath, trackName);
+        track.conditions = conditions;
+        auto const conditionSuffix = Shared::TrackConditionSuffix(conditions.night, conditions.weather);
 
         frdPath = trackBasePath + "/" + trackNameStripped + ".frd";
         colPath = trackBasePath + "/" + trackNameStripped + ".col";
         canPath = trackBasePath + "/" + trackNameStripped + "00a.can";
-        hrzPath = trackBasePath + "/3" + trackNameStripped + ".hrz";
+        hrzPath = trackBasePath + "/3" + trackNameStripped + conditionSuffix + ".hrz";
         binPath = trackBasePath + "/speedsf.bin";
 
         FrdFile frdFile;
@@ -85,7 +87,7 @@ namespace LibOpenNFS::NFS3 {
         // Load camera intro/outro animation data
         ASSERT(Shared::CanFile::Load(canPath, canFile), "Could not load CAN file (camera animation): " << canPath);
         // Load HRZ Data
-        track.sky = std::make_shared<Shared::TrackSky>(Shared::LoadNFS3Sky(track.texturePath,trackBasePath+"/sky.fsh",hrzPath));
+        track.sky = std::make_shared<Shared::TrackSky>(Shared::LoadNFS3Sky(track.texturePath,trackBasePath+"/sky.fsh",hrzPath,conditions));
         // Load AI speed data
         ASSERT(SpeedsFile::Load(binPath, speedFile), "Could not load speedsf.bin file (AI vroad speeds:" << binPath);
 
