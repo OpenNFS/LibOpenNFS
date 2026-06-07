@@ -341,7 +341,7 @@ namespace LibOpenNFS::NFS3 {
             // Get Trackblock roadVertices and per-vertex shading data
             for (uint32_t vertIdx = 0; vertIdx < rawTrackBlock.nObjectVert; ++vertIdx) {
                 trackBlockVerts.emplace_back((rawTrackBlock.vert[vertIdx] * TRACK_SCALE_FACTOR) - rawTrackBlockCenter);
-                trackBlockShadingData.emplace_back(TextureUtils::ShadingDataToVec4(rawTrackBlock.vertShading[vertIdx]));
+                trackBlockShadingData.emplace_back(TextureUtils::ShadingDataToVec4(Shared::ApplyNFS3Ambient(rawTrackBlock.vertShading[vertIdx], track.sky->lighting)));
             }
 
             // 4 OBJ Poly blocks
@@ -411,7 +411,7 @@ namespace LibOpenNFS::NFS3 {
 
                     for (uint32_t vertIdx = 0; vertIdx < extraObjectData.nVertices; vertIdx++) {
                         extraObjectVerts.emplace_back(extraObjectData.vert[vertIdx] * TRACK_SCALE_FACTOR);
-                        extraObjectShadingData.emplace_back(TextureUtils::ShadingDataToVec4(extraObjectData.vertShading[vertIdx]));
+                        extraObjectShadingData.emplace_back(TextureUtils::ShadingDataToVec4(Shared::ApplyNFS3Ambient(extraObjectData.vertShading[vertIdx], track.sky->lighting)));
                     }
 
                     for (uint32_t k = 0; k < extraObjectData.nPolygons; k++) {
@@ -460,7 +460,7 @@ namespace LibOpenNFS::NFS3 {
 
             for (uint32_t vertIdx = 0; vertIdx < rawTrackBlock.nVertices; ++vertIdx) {
                 roadVertices.emplace_back((rawTrackBlock.vert[vertIdx] * TRACK_SCALE_FACTOR) - rawTrackBlockCenter);
-                roadShadingData.emplace_back(TextureUtils::ShadingDataToVec4(rawTrackBlock.vertShading[vertIdx]));
+                roadShadingData.emplace_back(TextureUtils::ShadingDataToVec4(Shared::ApplyNFS3Ambient(rawTrackBlock.vertShading[vertIdx], track.sky->lighting)));
             }
             // Get indices from Chunk 4 and 5 for High Res polys, Chunk 6 for Road Lanes
             for (uint32_t lodChunkIdx = 4; lodChunkIdx <= 6; lodChunkIdx++) {
@@ -544,7 +544,7 @@ namespace LibOpenNFS::NFS3 {
 
             for (uint32_t vertIdx = 0; vertIdx < s.nVert; ++vertIdx) {
                 verts.emplace_back(s.vertex[vertIdx].pt * TRACK_SCALE_FACTOR);
-                shading_data.emplace_back(TextureUtils::ShadingDataToVec4(s.vertex[vertIdx].unknown));
+                shading_data.emplace_back(TextureUtils::ShadingDataToVec4(Shared::ApplyNFS3Ambient(s.vertex[vertIdx].unknown, track.sky->lighting)));
             }
             for (uint32_t polyIdx = 0; polyIdx < s.nPoly; ++polyIdx) {
                 // Remap the COL TextureID's using the COL texture block (XBID2)

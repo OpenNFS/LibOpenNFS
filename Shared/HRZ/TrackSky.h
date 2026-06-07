@@ -2,6 +2,7 @@
 
 #include "HrzFile.h"
 #include "TrackWeather.h"
+#include "TrackLighting.h"
 #include "../FSH/FshArchive.h"
 #include <array>
 #include <algorithm>
@@ -17,6 +18,7 @@ namespace LibOpenNFS::Shared {
     struct TrackSky {
         HorizonSettings horizon;
         TrackWeather weather;
+        TrackLighting lighting;
         SkyImage panorama, clouds, sun;
     };
 
@@ -54,6 +56,7 @@ namespace LibOpenNFS::Shared {
         TrackSky result;
         result.horizon = settings.horizon;
         result.weather = LoadTrackWeather(hrz);
+        result.lighting = LoadTrackLighting(hrz);
         if (result.horizon.hasImage) {
             std::array<FshTexture const *,8> sectors;
             if (track.TextureCount()<8) throw std::runtime_error("Missing NFS3 horizon sectors");
@@ -63,7 +66,10 @@ namespace LibOpenNFS::Shared {
         }
         result.clouds = SkyTexture(sky.GetTexture(conditions.weather ? (conditions.night ? "CLWN" : "CLWD") :
                                                            (conditions.night ? "CLDN" : "CLDD")));
-        result.sun = SkyTexture(sky.GetTexture(conditions.weather ? "SUNW" : (conditions.night ? "SUNN" : "SUND")));
+        // NFS3 0047ac30 requests SNNW for wet nights. Many shipped archives
+        // omit it; 0047a970 then leaves the sun disabled instead of using SUNW.
+        result.sun = SkyTexture(sky.GetTexture(conditions.weather ? (conditions.night ? "SNNW" : "SUNW") :
+                                                                   (conditions.night ? "SUNN" : "SUND")));
         return result;
     }
 
@@ -144,6 +150,7 @@ namespace LibOpenNFS::Shared {
         TrackSky result;
         result.horizon = LoadNFS4Horizon(ini);
         result.weather = LoadTrackWeather(ini);
+        result.lighting = LoadTrackLighting(ini);
         if (result.horizon.hasImage) {
             std::array<FshTexture const *,8> sectors;
             for (unsigned i=0; i<8; ++i) sectors[i]=archive.GetTexture(std::string(conditions.night ? "HN" : "HD") +

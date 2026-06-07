@@ -334,7 +334,7 @@ namespace LibOpenNFS::NFS4 {
             // Get Trackblock roadVertices and per-vertex shading data
             for (uint32_t vertIdx{0}; vertIdx < rawTrackBlock.header.nObjectVert; ++vertIdx) {
                 trackBlockVerts.emplace_back((rawTrackBlock.vertices[vertIdx] * TRACK_SCALE_FACTOR) - rawTrackBlockCenter);
-                trackBlockShadingData.emplace_back(TextureUtils::ShadingDataToVec4(rawTrackBlock.shadingVertices[vertIdx]));
+                trackBlockShadingData.emplace_back(TextureUtils::ShadingDataToVec4(Shared::ApplyNFS4Ambient(rawTrackBlock.shadingVertices[vertIdx], track.sky->lighting)));
             }
 
             // ExtraObjects
@@ -356,7 +356,7 @@ namespace LibOpenNFS::NFS4 {
 
                     for (uint32_t vertIdx{0}; vertIdx < objectHeader.nVertices; ++vertIdx) {
                         extraObjectVerts.emplace_back(object->vertices[vertIdx] * TRACK_SCALE_FACTOR);
-                        extraObjectShadingData.emplace_back(TextureUtils::ShadingDataToVec4(object->shadingVertices[vertIdx]));
+                        extraObjectShadingData.emplace_back(TextureUtils::ShadingDataToVec4(Shared::ApplyNFS4Ambient(object->shadingVertices[vertIdx], track.sky->lighting)));
                     }
 
                     for (uint32_t polyIdx{0}; polyIdx < objectHeader.nPolygons; ++polyIdx) {
@@ -409,7 +409,7 @@ namespace LibOpenNFS::NFS4 {
 
             for (uint32_t vertIdx{0}; vertIdx < rawTrackBlock.header.nVertices; ++vertIdx) {
                 roadVertices.emplace_back((rawTrackBlock.vertices[vertIdx] * TRACK_SCALE_FACTOR) - rawTrackBlockCenter);
-                roadShadingData.emplace_back(TextureUtils::ShadingDataToVec4(rawTrackBlock.shadingVertices[vertIdx]));
+                roadShadingData.emplace_back(TextureUtils::ShadingDataToVec4(Shared::ApplyNFS4Ambient(rawTrackBlock.shadingVertices[vertIdx], track.sky->lighting)));
             }
 
             // Get indices from Chunks 4+ for High Res polys, Chunk 6 for Road Lanes
@@ -481,7 +481,7 @@ namespace LibOpenNFS::NFS4 {
 
                 for (uint32_t vertIdx{0}; vertIdx < objectHeader.nVertices; ++vertIdx) {
                     extraObjectVerts.emplace_back(object->vertices[vertIdx] * TRACK_SCALE_FACTOR);
-                    extraObjectShadingData.emplace_back(TextureUtils::ShadingDataToVec4(object->shadingVertices[vertIdx]));
+                    extraObjectShadingData.emplace_back(TextureUtils::ShadingDataToVec4(Shared::ApplyNFS4Ambient(object->shadingVertices[vertIdx], track.sky->lighting)));
                 }
 
                 for (uint32_t polyIdx{0}; polyIdx < objectHeader.nPolygons; ++polyIdx) {
