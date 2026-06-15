@@ -157,7 +157,16 @@ namespace LibOpenNFS::Utils {
     glm::vec3 CalculateQuadNormal(glm::vec3 const p1, glm::vec3 const p2, glm::vec3 const p3, glm::vec3 const p4) {
         glm::vec3 const triANormal{CalculateNormal(p1, p2, p3)};
         glm::vec3 const triBNormal{CalculateNormal(p1, p3, p4)};
-        return glm::normalize(triANormal + triBNormal);
+        glm::vec3 const combined = triANormal + triBNormal;
+        if (glm::dot(combined, combined) > 0.f)
+            return glm::normalize(combined);
+        // Folded quads can have opposing triangle normals. Retain the first
+        // triangle's orientation instead of normalizing their zero sum.
+        if (glm::dot(triANormal, triANormal) > 0.f)
+            return glm::normalize(triANormal);
+        // Collapsed polygons have no surface direction, but still occupy
+        // vertex-buffer entries. Supply a finite normal for the shader.
+        return glm::vec3(0.f, 1.f, 0.f);
     }
 
     glm::vec3 CalculateNormal(glm::vec3 const p1, glm::vec3 const p2, glm::vec3 const p3) {

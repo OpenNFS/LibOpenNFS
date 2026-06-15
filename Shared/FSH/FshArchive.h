@@ -32,7 +32,7 @@ namespace LibOpenNFS::Shared {
         /**
          * Load an FSH or QFS archive from file
          * @param filepath Path to the archive file
-         * @param skipMirroredImages If true, skip mirrored/duplicate images (used for NFS4 track textures)
+         * @param skipMirroredImages If true, omit entries tagged <mirrored> (used for NFS4 track textures)
          * @return true on success
          */
         bool Load(std::string const &filepath, bool skipMirroredImages = false);
@@ -40,7 +40,7 @@ namespace LibOpenNFS::Shared {
         /**
          * Load an FSH or QFS archive from memory
          * @param data Raw archive data
-         * @param skipMirroredImages If true, skip mirrored/duplicate images (used for NFS4 track textures)
+         * @param skipMirroredImages If true, omit entries tagged <mirrored> (used for NFS4 track textures)
          * @return true on success
          */
         bool Load(std::vector<uint8_t> const &data, bool skipMirroredImages = false);

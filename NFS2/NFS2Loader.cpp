@@ -248,8 +248,20 @@ namespace LibOpenNFS::NFS2 {
             max_width = tex.Width() > max_width ? tex.Width() : max_width;
             max_height = tex.Height() > max_height ? tex.Height() : max_height;
 
-            // Get pixel data directly from FSH as RGBA
-            textureAssetMap[texId] = TrackTextureAsset(texId, tex.Width(), tex.Height(), tex.ToRGBA());
+            auto pixels = tex.ToRGBA();
+            // PC track textures use a colour key. Direct archive decoding must
+            // preserve the transparency previously supplied by the BMP loader.
+            if (track.nfsVersion == NFSVersion::NFS_2 || track.nfsVersion == NFSVersion::NFS_2_SE) {
+                constexpr uint8_t standardTransparencyGreen = 0;
+                constexpr uint8_t specialEditionTransparencyGreen = 248;
+                uint8_t const keyGreen = track.nfsVersion == NFSVersion::NFS_2_SE
+                                             ? specialEditionTransparencyGreen : standardTransparencyGreen;
+                for (size_t pixel = 0; pixel < pixels.size(); pixel += 4) {
+                    if (pixels[pixel] == 0 && pixels[pixel + 1] == keyGreen && pixels[pixel + 2] == 0)
+                        pixels[pixel + 3] = 0;
+                }
+            }
+            textureAssetMap[texId] = TrackTextureAsset(texId, tex.Width(), tex.Height(), std::move(pixels));
             texId++;
         }
 
@@ -492,19 +504,28 @@ namespace LibOpenNFS::NFS2 {
             glm::vec3 vroadCenter = Utils::PointToVec(vroadEntry.trackPosition) * TRACK_SCALE_FACTOR;
             vroadCenter.y += 0.2f;
 
-            // Get VROAD forward and normal vectors, fake a right vector
-            glm::vec3 right = glm::vec3(vroadEntry.rightVec) * TRACK_SCALE_FACTOR;
-            glm::vec3 forward = glm::vec3(vroadEntry.fwdVec) * TRACK_SCALE_FACTOR;
-            glm::vec3 normal = glm::vec3(vroadEntry.vertVec) * TRACK_SCALE_FACTOR;
+            // Signed-byte directions are dimensionless, unlike world positions.
+            // Apply the coordinate reflection without shrinking the basis by
+            // the track's world-unit scale (also used for lateral grid offsets).
+            constexpr float directionDivisor = 128.f;
+            constexpr glm::vec3 axisReflection(-1.f, 1.f, 1.f);
+            glm::vec3 const right = glm::vec3(vroadEntry.rightVec) * axisReflection / directionDivisor;
+            glm::vec3 const forward = glm::vec3(vroadEntry.fwdVec) * axisReflection / directionDivisor;
+            glm::vec3 const normal = glm::vec3(vroadEntry.vertVec) * axisReflection / directionDivisor;
 
-            glm::vec3 leftWall = static_cast<float>(vroadEntry.leftBorder) * right * 2.f;
-            glm::vec3 rightWall = static_cast<float>(vroadEntry.rightBorder) * right * 2.f;
-            glm::vec3 lateralRespawn = static_cast<float>(vroadEntry.postCrashPosition) * right; // TODO: This is incorrect
+            // Border distances multiply the raw byte direction and have twice
+            // the position unit. Keep these offsets relative to the original
+            // reference line, which may lie near either edge of the road.
+            glm::vec3 const scaledRight = glm::vec3(vroadEntry.rightVec) * TRACK_SCALE_FACTOR;
+            glm::vec3 const leftWall = static_cast<float>(vroadEntry.leftBorder) * scaledRight * 2.f;
+            glm::vec3 const rightWall = static_cast<float>(vroadEntry.rightBorder) * scaledRight * 2.f;
 
-            // Adjust vroadCenter to be the actual midpoint between left and right walls
-            // vroadCenter += (leftWall + rightWall) / 2.f;
-
-            virtualRoad.emplace_back(vroadCenter, glm::vec3(), normal, forward, right, leftWall, rightWall, vroadEntry.unknown2);
+            // The generic race spawner expects a safe lateral reset offset.
+            // Use the road midpoint until the original postCrashPosition
+            // encoding is supported; the raw reference line can run through
+            // roadside scenery (for example, the SE tr00 start area).
+            glm::vec3 const respawnOffset = (rightWall - leftWall) * 0.5f;
+            virtualRoad.emplace_back(vroadCenter, respawnOffset, normal, forward, right, leftWall, rightWall, vroadEntry.unknown2);
         }
 
         return virtualRoad;

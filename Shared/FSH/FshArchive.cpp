@@ -1,6 +1,7 @@
 #include "FshArchive.h"
 #include <cstring>
 #include <filesystem>
+#include <string_view>
 
 namespace LibOpenNFS::Shared {
     bool FshArchive::Load(std::string const &filepath, bool const skipMirroredImages) {
@@ -156,15 +157,7 @@ namespace LibOpenNFS::Shared {
         m_textures.clear();
         m_textureMap.clear();
 
-        bool skipNext = false;
-
         for (size_t i = 0; i < numEntries; ++i) {
-            // Skip mirrored images (entry following one with 0x6F text attachment)
-            if (skipNext) {
-                skipNext = false;
-                continue;
-            }
-
             std::string const name(directory[i].name, 4);
             size_t const offset = static_cast<size_t>(directory[i].offset);
 
@@ -183,21 +176,33 @@ namespace LibOpenNFS::Shared {
             uint8_t const code = entryHeader->GetFormatCode() & 0x7F;
 
             if (IsBitmapCode(code)) {
-                // Check if this entry has a 0x6F text attachment (indicates next entry is mirrored)
+                // Text describes this texture, not the following directory
+                // entry. Converted HS tracks group normal/mirrored variants
+                // and also use text for unrelated tags such as <additive>.
+                bool mirrored = false;
                 if (m_skipMirroredImages) {
                     size_t attachOffset = offset;
                     auto const *attachHeader = entryHeader;
                     while (attachHeader->GetNextOffset() > 0) {
-                        attachOffset += static_cast<size_t>(attachHeader->GetNextOffset());
-                        if (attachOffset + 16 > m_fshData.size())
+                        auto const step = static_cast<size_t>(attachHeader->GetNextOffset());
+                        if (step > nextOffset - attachOffset)
+                            break;
+                        attachOffset += step;
+                        if (attachOffset + 8 > nextOffset || attachOffset + 8 > m_fshData.size())
                             break;
                         attachHeader = reinterpret_cast<FshEntryHeader const *>(m_fshData.data() + attachOffset);
                         if ((attachHeader->GetFormatCode() & 0xFF) == static_cast<uint8_t>(AttachmentType::Text)) {
-                            skipNext = true;
-                            break;
+                            uint32_t length{};
+                            std::memcpy(&length, m_fshData.data() + attachOffset + 4, sizeof(length));
+                            auto const available = std::min(nextOffset, m_fshData.size()) - attachOffset - 8;
+                            std::string_view const text(reinterpret_cast<char const *>(m_fshData.data() + attachOffset + 8),
+                                                        std::min<size_t>(length, available));
+                            mirrored = text.find("<mirrored>") != std::string_view::npos;
+                            if (mirrored) break;
                         }
                     }
                 }
+                if (mirrored) continue;
 
                 FshTexture texture = ParseTexture(name, offset, nextOffset);
                 m_textureMap[texture.Name()] = m_textures.size();
