@@ -3,6 +3,8 @@
 #include "HrzFile.h"
 #include "TrackWeather.h"
 #include "TrackLighting.h"
+#include "TrackClouds.h"
+#include "TrackSun.h"
 #include "../FSH/FshArchive.h"
 #include <array>
 #include <algorithm>
@@ -19,7 +21,9 @@ namespace LibOpenNFS::Shared {
         HorizonSettings horizon;
         TrackWeather weather;
         TrackLighting lighting;
-        SkyImage panorama, clouds, sun;
+        TrackClouds cloudSettings;
+        TrackSun sunSettings;
+        SkyImage panorama, clouds, sun, reflection;
     };
 
     inline SkyImage SkyTexture(FshTexture const *texture) {
@@ -55,6 +59,7 @@ namespace LibOpenNFS::Shared {
             throw std::runtime_error("Cannot load NFS3 track sky: " + hrz.string());
         TrackSky result;
         result.horizon = settings.horizon;
+        result.cloudSettings = LoadNFS3Clouds(hrz);
         result.weather = LoadTrackWeather(hrz);
         result.lighting = LoadTrackLighting(hrz);
         if (result.horizon.hasImage) {
@@ -66,10 +71,14 @@ namespace LibOpenNFS::Shared {
         }
         result.clouds = SkyTexture(sky.GetTexture(conditions.weather ? (conditions.night ? "CLWN" : "CLWD") :
                                                            (conditions.night ? "CLDN" : "CLDD")));
+        result.reflection = SkyTexture(sky.GetTexture(conditions.weather ? (conditions.night ? "CHNW" : "CHRW") :
+                                                               (conditions.night ? "CHRN" : "CHRD")));
         // NFS3 0047ac30 requests SNNW for wet nights. Many shipped archives
         // omit it; 0047a970 then leaves the sun disabled instead of using SUNW.
-        result.sun = SkyTexture(sky.GetTexture(conditions.weather ? (conditions.night ? "SNNW" : "SUNW") :
-                                                                   (conditions.night ? "SUNN" : "SUND")));
+        auto const *sun=sky.GetTexture(conditions.weather ? (conditions.night ? "SNNW" : "SUNW") :
+                                                         (conditions.night ? "SUNN" : "SUND"));
+        result.sun = SkyTexture(sun);
+        result.sunSettings = ReadSunMetadata(sun);
         return result;
     }
 
@@ -149,6 +158,7 @@ namespace LibOpenNFS::Shared {
         if (!archive.Load(archivePath.string())) throw std::runtime_error("Cannot load NFS4 sky: "+archive.LastError());
         TrackSky result;
         result.horizon = LoadNFS4Horizon(ini);
+        result.cloudSettings = LoadNFS4Clouds(ini);
         result.weather = LoadTrackWeather(ini);
         result.lighting = LoadTrackLighting(ini);
         if (result.horizon.hasImage) {
@@ -159,7 +169,14 @@ namespace LibOpenNFS::Shared {
         }
         result.clouds = SkyTexture(archive.GetTexture(conditions.weather ? (conditions.night ? "CLWN" : "CLWD") :
                                                                (conditions.night ? "CLDN" : "CLDD")));
-        result.sun = SkyTexture(archive.GetTexture(conditions.weather ? "SUNW" : (conditions.night ? "SUNN" : "SUND")));
+        // Original 004c93b0 selects all three images from the same condition
+        // branch, including the distinct wet-night reflection and sun.
+        result.reflection = SkyTexture(archive.GetTexture(conditions.weather ? (conditions.night ? "CHNW" : "CHRW") :
+                                                                   (conditions.night ? "CHRN" : "CHRD")));
+        auto const *sun=archive.GetTexture(conditions.weather ? (conditions.night ? "SNNW" : "SUNW") :
+                                                             (conditions.night ? "SUNN" : "SUND"));
+        result.sun = SkyTexture(sun);
+        result.sunSettings = LoadNFS4Sun(ini,sun);
         return result;
     }
 }

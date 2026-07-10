@@ -345,15 +345,27 @@ namespace LibOpenNFS::Shared {
         auto const *attachHeader = header;
 
         while (attachHeader->GetNextOffset() > 0) {
-            attachOffset += static_cast<size_t>(attachHeader->GetNextOffset());
-            if (attachOffset + 16 > m_fshData.size())
+            auto const step=static_cast<size_t>(attachHeader->GetNextOffset());
+            auto const end=std::min(nextOffset,m_fshData.size());
+            if (attachOffset>end || step>end-attachOffset) break;
+            attachOffset += step;
+            if (end-attachOffset < 8)
                 break;
 
             attachHeader = reinterpret_cast<FshEntryHeader const *>(m_fshData.data() + attachOffset);
             uint8_t const attachCode = attachHeader->GetFormatCode();
 
+            if (attachCode == static_cast<uint8_t>(AttachmentType::Text)) {
+                uint32_t length{};
+                std::memcpy(&length,m_fshData.data()+attachOffset+4,sizeof(length));
+                auto const available=std::min<std::size_t>(length,end-attachOffset-8);
+                auto const *begin=reinterpret_cast<char const *>(m_fshData.data()+attachOffset+8);
+                auto const *terminator=std::find(begin,begin+available,'\0');
+                texture.AddTextAttachment(std::string(begin,terminator));
+            }
+
             // Check for local palette
-            if (IsPaletteCode(attachCode) && texture.HasPalette()) {
+            if (end-attachOffset>=16 && IsPaletteCode(attachCode) && texture.HasPalette()) {
                 ParsePalette(attachOffset, texture.GetPalette());
             }
         }

@@ -54,6 +54,10 @@ namespace LibOpenNFS::Shared {
             return m_rawData;
         }
 
+        // Original sky textures carry placement and blending tags here.
+        std::vector<std::string> const &TextAttachments() const { return m_textAttachments; }
+        void AddTextAttachment(std::string text) { m_textAttachments.push_back(std::move(text)); }
+
         Palette const &GetPalette() const {
             return m_palette;
         }
@@ -105,6 +109,7 @@ namespace LibOpenNFS::Shared {
         uint16_t m_height = 0;
         PixelFormat m_format = PixelFormat::Unknown;
         std::vector<uint8_t> m_rawData;
+        std::vector<std::string> m_textAttachments;
         Palette m_palette;
         std::vector<uint8_t> m_alphaData;
         bool m_hasAlphaAttachment = false;
