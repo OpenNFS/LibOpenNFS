@@ -101,7 +101,8 @@ namespace LibOpenNFS::NFS4 {
         ASSERT(Shared::CanFile::Load(canPath, canFile), "Could not load CAN file (camera animation): " << canPath);
 
         track.nBlocks = frdFile.nBlocks;
-        track.sky = std::make_shared<Shared::TrackSky>(Shared::LoadNFS4Sky(p/"sky.qfs",p/("tr"+conditionSuffix+".ini"),conditions));
+        track.sky = std::make_shared<Shared::TrackSky>(Shared::LoadNFS4Sky(p/"sky.qfs",p/("tr"+conditionSuffix+".ini"),conditions,
+            static_cast<int>(frdFile.vroadBlocks.size())));
         track.cameraAnimation = canFile.animPoints;
         track.cameraAnimationTicksPerFrame = canFile.ticksPerFrame;
         track.trackTextureAssets = _ParseTextures(track);

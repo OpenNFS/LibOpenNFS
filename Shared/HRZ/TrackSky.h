@@ -5,6 +5,7 @@
 #include "TrackLighting.h"
 #include "TrackClouds.h"
 #include "TrackSun.h"
+#include "TrackFog.h"
 #include "../FSH/FshArchive.h"
 #include <array>
 #include <algorithm>
@@ -23,6 +24,7 @@ namespace LibOpenNFS::Shared {
         TrackLighting lighting;
         TrackClouds cloudSettings;
         TrackSun sunSettings;
+        TrackFog fog;
         SkyImage panorama, clouds, sun, reflection;
     };
 
@@ -60,6 +62,7 @@ namespace LibOpenNFS::Shared {
         TrackSky result;
         result.horizon = settings.horizon;
         result.cloudSettings = LoadNFS3Clouds(hrz);
+        result.fog = LoadNFS3Fog(hrz);
         result.weather = LoadTrackWeather(hrz);
         result.lighting = LoadTrackLighting(hrz);
         if (result.horizon.hasImage) {
@@ -153,13 +156,14 @@ namespace LibOpenNFS::Shared {
     }
 
     inline TrackSky LoadNFS4Sky(std::filesystem::path const &archivePath, std::filesystem::path const &ini,
-                                TrackConditions conditions = {}) {
+                                TrackConditions conditions = {}, int roadSlices=std::numeric_limits<int>::max()) {
         FshArchive archive;
         if (!archive.Load(archivePath.string())) throw std::runtime_error("Cannot load NFS4 sky: "+archive.LastError());
         TrackSky result;
         result.horizon = LoadNFS4Horizon(ini);
+        result.fog = LoadNFS4Fog(ini,roadSlices);
         result.cloudSettings = LoadNFS4Clouds(ini);
-        result.weather = LoadTrackWeather(ini);
+        result.weather = LoadTrackWeather(ini,roadSlices);
         result.lighting = LoadTrackLighting(ini);
         if (result.horizon.hasImage) {
             std::array<FshTexture const *,8> sectors;
