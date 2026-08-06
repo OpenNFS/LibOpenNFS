@@ -1,3 +1,4 @@
+#include <Shared/CarLights.h>
 #include "NFS4Loader.h"
 
 #include "FCE/FceFile.h"
@@ -205,6 +206,7 @@ namespace LibOpenNFS::NFS4 {
 
         for (uint32_t dummyIdx{0}; dummyIdx < fceFile.nDummies; ++dummyIdx) {
             Car::Dummy dummy(fceFile.dummyObjectInfo[dummyIdx].data, fceFile.dummyCoords[dummyIdx] * CAR_SCALE_FACTOR);
+            Shared::ReadHighStakesLamp(carMetadata.lamps, dummy.name, dummy.position);
             carMetadata.dummies.emplace_back(dummy);
         }
 

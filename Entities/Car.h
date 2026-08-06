@@ -4,6 +4,7 @@
 #include <glm/glm.hpp>
 #include <string>
 #include <vector>
+#include <optional>
 
 #include "CarGeometry.h"
 #include "Common/NFSVersion.h"
@@ -41,6 +42,9 @@ namespace LibOpenNFS {
             glm::vec3 nfs4ModelHalfSize{};
             bool nfs4RearEngine{}; // Includes mid-engine cars: original rear-impact damage gate.
             std::vector<Dummy> dummies;
+            struct LampPositions {
+                std::optional<glm::vec3> frontLeft, frontRight, rearLeft, rearRight;
+            } lamps;
             std::vector<Colour> colours;
             std::vector<CarGeometry> meshes;
         };

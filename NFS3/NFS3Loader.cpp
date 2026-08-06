@@ -1,3 +1,4 @@
+#include <Shared/CarLights.h>
 #include "NFS3Loader.h"
 #include "CollisionData.h"
 
@@ -208,6 +209,7 @@ namespace LibOpenNFS::NFS3 {
 
         for (uint32_t dummyIdx = 0; dummyIdx < fceFile.nDummies; ++dummyIdx) {
             Car::Dummy dummy(fceFile.dummyNames[dummyIdx], fceFile.dummyCoords[dummyIdx] * CAR_SCALE_FACTOR);
+            Shared::ReadFceLamp(carMetadata.lamps, dummy.name, dummy.position);
             carMetadata.dummies.emplace_back(dummy);
         }
 
