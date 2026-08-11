@@ -1,4 +1,5 @@
 #include "NFS2Loader.h"
+#include "PerformanceData.h"
 
 #include "Common/Logging.h"
 #include "Common/TextureUtils.h"
@@ -40,7 +41,16 @@ namespace LibOpenNFS::NFS2 {
         ASSERT(GeoFile<Platform>::Load(geoPath, geoFile), "Could not load GEO file: " << geoPath);
 
         Car::MetaData const carData = _ParseGEOModels(geoFile);
-        return Car(carData, nfsVersion, carName, true);
+        Car car(carData, nfsVersion, carName, true);
+        if (nfsVersion == NFSVersion::NFS_2 || nfsVersion == NFSVersion::NFS_2_SE) {
+            auto const filename = "p" + carName + ".dat";
+            auto performance = LoadPerformanceData(p.parent_path().parent_path().parent_path() / "sim/cardata" / filename);
+            if (!performance) performance = LoadPerformanceData(p.parent_path() / filename);
+            if (!performance) performance = LoadPerformanceData(p.parent_path().parent_path().parent_path() /
+                                                               "sim/cardata" / ("p" + carName + ".qda"));
+            if (performance) car.physicsData = std::move(*performance);
+        }
+        return car;
     }
 
     template <> Track Loader<PC>::LoadTrack(NFSVersion nfsVersion, std::string const &trackBasePath) {

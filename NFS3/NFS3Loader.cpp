@@ -248,7 +248,9 @@ namespace LibOpenNFS::NFS3 {
     }
 
     Car::PhysicsData Loader::_ParsePhysicsData(Shared::CarpFile const &carpFile) {
-        return Shared::ToPhysicsData(carpFile);
+        auto data = Shared::ToPhysicsData(carpFile);
+        data.torqueCurveRpmStep = 256.f;
+        return data;
     }
 
     std::map<uint32_t, TrackTextureAsset> Loader::_ParseTextures(FrdFile const &frdFile, Track const &track) {

@@ -95,6 +95,7 @@ namespace LibOpenNFS {
             std::vector<float> gearEfficiencyManual;
             std::vector<float> gearEfficiencyAutomatic;
             std::vector<float> torqueCurve;
+            float torqueCurveRpmStep{500.f}; // RPM between adjacent samples, starting at zero.
             float finalGearManual{3.5f};
             float finalGearAutomatic{3.5f};
             uint32_t engineMinimumRpm{1000};

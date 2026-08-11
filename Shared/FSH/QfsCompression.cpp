@@ -30,60 +30,51 @@ namespace LibOpenNFS::Shared {
         size_t inPos = (input[0] & 0x01) ? 8 : 5;
         size_t outPos = 0;
 
-        // Main decompression loop
-        while (inPos < inputSize && input[inPos] < 0xFC) {
-            uint8_t const packCode = input[inPos];
-            uint8_t const byte1 = input[inPos + 1];
-            uint8_t const byte2 = input[inPos + 2];
-
-            if (!(packCode & 0x80)) {
-                // 2-byte command
-                size_t const literalLen = packCode & 0x03;
-                CopyBytes(output.data() + outPos, input + inPos + 2, literalLen);
-                inPos += literalLen + 2;
-                outPos += literalLen;
-
-                size_t const copyLen = ((packCode & 0x1C) >> 2) + 3;
-                size_t const offset = ((packCode >> 5) << 8) + byte1 + 1;
-                CopyOverlapping(output.data() + outPos, output.data() + outPos - offset, copyLen);
-                outPos += copyLen;
-            } else if (!(packCode & 0x40)) {
-                // 3-byte command
-                size_t const literalLen = (byte1 >> 6) & 0x03;
-                CopyBytes(output.data() + outPos, input + inPos + 3, literalLen);
-                inPos += literalLen + 3;
-                outPos += literalLen;
-
-                size_t const copyLen = (packCode & 0x3F) + 4;
-                size_t const offset = (byte1 & 0x3F) * 256 + byte2 + 1;
-                CopyOverlapping(output.data() + outPos, output.data() + outPos - offset, copyLen);
-                outPos += copyLen;
-            } else if (!(packCode & 0x20)) {
-                // 4-byte command
-                uint8_t const byte3 = input[inPos + 3];
-                size_t const literalLen = packCode & 0x03;
-                CopyBytes(output.data() + outPos, input + inPos + 4, literalLen);
-                inPos += literalLen + 4;
-                outPos += literalLen;
-
-                size_t const copyLen = ((packCode >> 2) & 0x03) * 256 + byte3 + 5;
-                size_t const offset = ((packCode & 0x10) << 12) + 256 * byte1 + byte2 + 1;
-                CopyOverlapping(output.data() + outPos, output.data() + outPos - offset, copyLen);
-                outPos += copyLen;
-            } else {
-                // Literal block
-                size_t const literalLen = (packCode & 0x1F) * 4 + 4;
-                CopyBytes(output.data() + outPos, input + inPos + 1, literalLen);
-                inPos += literalLen + 1;
-                outPos += literalLen;
+        auto invalid = [] { throw std::runtime_error("Invalid or truncated QFS stream"); };
+        auto read = [&]() -> uint8_t {
+            if (inPos >= inputSize) invalid();
+            return input[inPos++];
+        };
+        auto literals = [&](size_t length) {
+            if (inPos > inputSize || length > inputSize - inPos || length > outputSize - outPos) invalid();
+            CopyBytes(output.data() + outPos, input + inPos, length);
+            inPos += length;
+            outPos += length;
+        };
+        for (;;) {
+            uint8_t const command = read();
+            if (command >= 0xFC) {
+                literals(command & 3);
+                if (outPos != outputSize) invalid();
+                break;
             }
-        }
-
-        // Handle trailing bytes
-        if (inPos < inputSize && outPos < outputSize) {
-            size_t const trailingLen = input[inPos] & 0x03;
-            CopyBytes(output.data() + outPos, input + inPos + 1, trailingLen);
-            outPos += trailingLen;
+            if (command >= 0xE0) {
+                literals((command & 0x1F) * 4 + 4);
+                continue;
+            }
+            uint8_t const byte1 = read();
+            size_t literalLength{}, copyLength{}, offset{};
+            if (command < 0x80) {
+                literalLength = command & 3;
+                copyLength = ((command & 0x1C) >> 2) + 3;
+                offset = (command >> 5) * 256 + byte1 + 1;
+            } else {
+                uint8_t const byte2 = read();
+                if (command < 0xC0) {
+                    literalLength = byte1 >> 6;
+                    copyLength = (command & 0x3F) + 4;
+                    offset = (byte1 & 0x3F) * 256 + byte2 + 1;
+                } else {
+                    uint8_t const byte3 = read();
+                    literalLength = command & 3;
+                    copyLength = ((command >> 2) & 3) * 256 + byte3 + 5;
+                    offset = ((command & 0x10) << 12) + byte1 * 256 + byte2 + 1;
+                }
+            }
+            literals(literalLength);
+            if (offset > outPos || copyLength > outputSize - outPos) invalid();
+            CopyOverlapping(output.data() + outPos, output.data() + outPos - offset, copyLength);
+            outPos += copyLength;
         }
 
         return output;
