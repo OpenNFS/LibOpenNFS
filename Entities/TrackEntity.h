@@ -17,6 +17,15 @@ namespace LibOpenNFS {
         VROAD
     };
 
+    enum class TrackBlend {
+        Opaque,
+        Additive
+    };
+    struct TrackAnimationFrame {
+        glm::vec3 position{};
+        glm::quat rotation{1, 0, 0, 0};
+    };
+
     class TrackEntity {
       public:
         TrackEntity(uint32_t entityID, EntityType entityType, TrackGeometry const &geometry, std::vector<AnimKeyframe> const &AnimKeyframes,
@@ -33,7 +42,10 @@ namespace LibOpenNFS {
         bool collidable{false};
         bool dynamic{false};
 
-        uint16_t animDelay;
+        TrackBlend blend{TrackBlend::Opaque};
+        std::vector<TrackAnimationFrame> animation;
+        float animationFrameSeconds{1.f / 64.f};
+        uint16_t animDelay{};
         std::vector<AnimKeyframe> animKeyframes;
 
       private:

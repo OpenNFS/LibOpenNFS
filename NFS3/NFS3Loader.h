@@ -9,6 +9,7 @@
 #include "../Shared/VIV/VivArchive.h"
 #include "../Shared/FSH/FshTexture.h"
 #include "COL/ColFile.h"
+#include "CameraSelection.h"
 #include "Common/TextureUtils.h"
 #include "Entities/Car.h"
 #include "Entities/Track.h"
@@ -31,7 +32,8 @@ namespace LibOpenNFS::NFS3 {
     class Loader {
       public:
         static Car LoadCar(std::string const &carBasePath, std::string const &carOutPath);
-        static Track LoadTrack(std::string const &trackBasePath, Shared::TrackConditions conditions = {});
+        static Track LoadTrack(std::string const &trackBasePath, Shared::TrackConditions conditions = {},
+                               RaceIntroContext intro = {});
 
         static FedataFile LoadCarMenuData(std::string const &carBasePath, std::string const &carOutPath);
         static TextFile LoadMenuText(std::string const &textBasePath);

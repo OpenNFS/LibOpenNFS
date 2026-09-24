@@ -34,6 +34,7 @@ namespace LibOpenNFS {
         uint32_t width{0};
         uint32_t height{0};
         uint32_t layer{0};
+        TrackBlend blend{TrackBlend::Opaque};
         std::vector<glm::vec2> uvs;
         float minU{0.f};
         float minV{0.f};

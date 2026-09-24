@@ -1,6 +1,7 @@
-#include <Shared/CarLights.h>
 #include "NFS3Loader.h"
 #include "CollisionData.h"
+#include <Shared/CarLights.h>
+#include <Shared/TrackMaterials.h>
 
 #include <Common/Logging.h>
 #include <Common/Utils.h>
@@ -56,7 +57,7 @@ namespace LibOpenNFS::NFS3 {
         return Car(carData, NFSVersion::NFS_3, carName, carPhysicsData);
     }
 
-    Track Loader::LoadTrack(std::string const &trackBasePath, Shared::TrackConditions conditions) {
+    Track Loader::LoadTrack(std::string const &trackBasePath, Shared::TrackConditions conditions, RaceIntroContext intro) {
         LogInfo("Loading Track located at %s", trackBasePath.c_str());
         std::filesystem::path p(trackBasePath);
         std::string trackName = p.filename().string();
@@ -72,7 +73,9 @@ namespace LibOpenNFS::NFS3 {
 
         frdPath = trackBasePath + "/" + trackNameStripped + ".frd";
         colPath = trackBasePath + "/" + trackNameStripped + ".col";
-        canPath = trackBasePath + "/" + trackNameStripped + "00a.can";
+        auto const introSlot = SelectRaceIntro(intro);
+        canPath = trackBasePath + "/" + trackNameStripped + std::string(CameraSlotSuffixes[introSlot]);
+        LogInfo("Selected race intro camera %s (slot %u)", canPath.c_str(), introSlot);
         hrzPath = trackBasePath + "/3" + trackNameStripped + conditionSuffix + ".hrz";
         binPath = trackBasePath + "/speedsf.bin";
 
@@ -289,6 +292,9 @@ namespace LibOpenNFS::NFS3 {
                 auto const &fshTexture = archive.GetTexture(frdTexBlock.qfsIndex);
                 textureAssetMap[frdTexBlock.qfsIndex] =
                     TrackTextureAsset(frdTexBlock.qfsIndex, frdTexBlock.width, frdTexBlock.height, fshTexture.ToRGBA());
+                for (auto const &text : fshTexture.TextAttachments())
+                    if (text.find("<additive>") != std::string::npos)
+                        textureAssetMap[frdTexBlock.qfsIndex].blend = TrackBlend::Additive;
             }
         }
 
@@ -445,6 +451,18 @@ namespace LibOpenNFS::NFS3 {
                     if (extraObjectData.crosstype == 3) {
                         auto extraObjectEntity{TrackEntity(l, EntityType::XOBJ, extraObjectModel, extraObjectData.animKeyframes,
                                                            extraObjectData.AnimDelay, accumulatedObjectFlags)};
+                        for (auto const &frame : extraObjectData.animKeyframes) {
+                            auto const &q = frame.od;
+                            glm::quat rotation(float(q.w), float(q.x), -float(q.y), -float(q.z));
+                            if (glm::dot(rotation, rotation) > 0)
+                                rotation = glm::normalize(rotation);
+                            else
+                                rotation = glm::quat(1, 0, 0, 0);
+                            extraObjectEntity.animation.push_back({Utils::FixedToFloat(frame.pt) * TRACK_SCALE_FACTOR, rotation});
+                        }
+                        constexpr float AnimationTicksPerSecond = 64.f;
+                        extraObjectEntity.animationFrameSeconds =
+                            std::max(1u, unsigned(extraObjectData.AnimDelay)) / AnimationTicksPerSecond;
                         trackBlock.objects.emplace_back(extraObjectEntity);
                     } else {
                         auto extraObjectEntity{TrackEntity(l, EntityType::XOBJ, extraObjectModel, accumulatedObjectFlags)};
@@ -452,6 +470,18 @@ namespace LibOpenNFS::NFS3 {
                     }
                 }
             }
+
+            for (auto &object : trackBlock.objects) {
+                unsigned const objectKind = (object.flags >> 4) & 7;
+                constexpr unsigned KnockableObject = 5;
+                if (objectKind == KnockableObject && object.animation.empty()) {
+                    object.collidable = true;
+                    object.dynamic = true;
+                    Shared::CentreProp(object);
+                }
+            }
+
+            Shared::SplitTrackMaterials(trackBlock.objects, track.trackTextureAssets);
 
             // Road Mesh data
             std::vector<glm::vec3> roadVertices;

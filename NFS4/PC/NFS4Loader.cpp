@@ -1,5 +1,6 @@
-#include <Shared/CarLights.h>
 #include "NFS4Loader.h"
+#include <Shared/CarLights.h>
+#include <Shared/TrackMaterials.h>
 
 #include "FCE/FceFile.h"
 #include "FRD/AnimBlock.h"
@@ -282,6 +283,9 @@ namespace LibOpenNFS::NFS4 {
 
             // Get pixel data directly from FSH as RGBA
             textureAssetMap[texId] = TrackTextureAsset(texId, tex.Width(), tex.Height(), tex.ToRGBA());
+            for (auto const &text : tex.TextAttachments())
+                if (text.find("<additive>") != std::string::npos)
+                    textureAssetMap[texId].blend = TrackBlend::Additive;
             texId++;
         }
 
@@ -301,6 +305,12 @@ namespace LibOpenNFS::NFS4 {
         trackBlocks.reserve(frdFile.nBlocks);
         std::vector<TrackEntity> globalObjects;
         uint32_t vroadCount{0};
+        uint32_t roadsideIndex = 0;
+        std::map<unsigned, glm::vec3> breakablePositions;
+        for (auto const &block : frdFile.trackBlocks)
+            for (auto const &reference : block.xobj)
+                if ((reference.collision & 3) == 2)
+                    breakablePositions[reference.globalno] = Utils::FixedToFloat(reference.pt);
 
         for (uint32_t trackblockIdx{0}; trackblockIdx < frdFile.nBlocks; ++trackblockIdx) {
             TrkBlock const &rawTrackBlock{frdFile.trackBlocks[trackblockIdx]};
@@ -397,9 +407,26 @@ namespace LibOpenNFS::NFS4 {
                     glm::vec3 extraObjectCenter{objectHeader.pt * TRACK_SCALE_FACTOR};
                     auto extraObjectModel{TrackGeometry(extraObjectVerts, normals, xobj_uvs, textureIndices, vertexIndices,
                                                         extraObjectShadingData, extraObjectCenter)};
-                    trackBlock.objects.emplace_back(objectIdx, EntityType::XOBJ, extraObjectModel, accumulatedObjectFlags);
+                    auto &entity =
+                        trackBlock.objects.emplace_back(roadsideIndex, EntityType::XOBJ, extraObjectModel, accumulatedObjectFlags);
+                    // Reference IDs omit some non-interactive meshes. Associate
+                    // using the authored origin, before recentering the body.
+                    constexpr float ReferenceToleranceSquared = .0001f;
+                    for (auto const &[id, position] : breakablePositions) {
+                        auto const offset = position - objectHeader.pt;
+                        if (glm::dot(offset, offset) > ReferenceToleranceSquared)
+                            continue;
+                        entity.entityID = id;
+                        entity.collidable = entity.dynamic = true;
+                        Shared::CentreProp(entity);
+                        breakablePositions.erase(id); // Coincident props still consume distinct state IDs.
+                        break;
+                    }
+                    ++roadsideIndex;
                 }
             }
+
+            Shared::SplitTrackMaterials(trackBlock.objects, track.trackTextureAssets);
 
             // Road Mesh data
             std::vector<glm::vec3> roadVertices;
@@ -454,13 +481,17 @@ namespace LibOpenNFS::NFS4 {
                 }
             }
 
+            Shared::SplitTrackMaterials(trackBlock.track, track.trackTextureAssets);
+            Shared::SplitTrackMaterials(trackBlock.lanes, track.trackTextureAssets);
             trackBlocks.push_back(trackBlock);
         }
 
         // Global Objects
+        uint32_t globalEntityIndex = 0;
         for (auto &globalObject : frdFile.globalObjects) {
             // Iterate through objects in objpoly block up to num objects
             for (uint32_t objectIdx{0}; objectIdx < globalObject.nObjects; ++objectIdx) {
+                auto const entityIndex = globalEntityIndex++;
                 // Mesh Data
                 std::vector<glm::vec3> extraObjectVerts;
                 std::vector<glm::vec4> extraObjectShadingData;
@@ -520,17 +551,20 @@ namespace LibOpenNFS::NFS4 {
                     accumulatedObjectFlags |= polygon.texflags;
                 }
                 glm::vec3 extraObjectCenter{objectHeader.pt * TRACK_SCALE_FACTOR};
+                if (!AnimKeyframes.empty())
+                    extraObjectCenter = Utils::FixedToFloat(AnimKeyframes.front().pt) * TRACK_SCALE_FACTOR;
                 auto extraObjectModel{TrackGeometry(extraObjectVerts, normals, xobj_uvs, textureIndices, vertexIndices,
                                                     extraObjectShadingData, extraObjectCenter)};
                 if (AnimKeyframes.empty()) {
                     globalObjects.emplace_back(static_cast<uint32_t>(globalObjects.size()), EntityType::GLOBAL, extraObjectModel, accumulatedObjectFlags);
                 } else {
-                    globalObjects.emplace_back(static_cast<uint32_t>(globalObjects.size()), EntityType::GLOBAL, extraObjectModel, AnimKeyframes, animDelay,
+                    globalObjects.emplace_back(entityIndex, EntityType::GLOBAL, extraObjectModel, AnimKeyframes, animDelay,
                                                accumulatedObjectFlags);
                 }
             }
         }
 
+        Shared::SplitTrackMaterials(globalObjects, track.trackTextureAssets);
         return {trackBlocks, globalObjects};
     }
 
