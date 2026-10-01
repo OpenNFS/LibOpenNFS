@@ -72,7 +72,28 @@ namespace LibOpenNFS::NFS4 {
             }
         }
 
-        Car::MetaData const carData{_ParseAssetData(fceFile, fedataFile, version)};
+        Car::MetaData carData{_ParseAssetData(fceFile, fedataFile, version)};
+        Shared::FshArchive dashboard;
+        FceFile dashboardModel;
+        if (version == NFSVersion::NFS_4 && std::filesystem::exists(carOutPath + "/dash.fce") &&
+            std::filesystem::exists(carOutPath + "/dash.fsh") && dashboard.Load(carOutPath + "/dash.fsh") &&
+            FceFile::Load(carOutPath + "/dash.fce", dashboardModel)) {
+            if (auto const *image = dashboard.GetTexture("ds00")) {
+                auto cockpit = std::make_shared<Car::MetaData::Cockpit>();
+                cockpit->width = image->Width();
+                cockpit->height = image->Height();
+                cockpit->rgba = image->ToRGBA();
+                cockpit->meshes = _ParseAssetData(dashboardModel, fedataFile, version).meshes;
+                for (auto const &mesh : cockpit->meshes) {
+                    using Lighting = Car::MetaData::Cockpit::Lighting;
+                    cockpit->meshLighting.push_back(mesh.name.find("_LDASH") != std::string::npos ? Lighting::LightsOn :
+                        mesh.name.find("_DASH") != std::string::npos ? Lighting::LightsOff : Lighting::Always);
+                }
+                if (dashboardModel.nDummies)
+                    cockpit->eyePosition = dashboardModel.dummyCoords[0] * CAR_SCALE_FACTOR;
+                carData.cockpit = std::move(cockpit);
+            }
+        }
 
         return Car(carData, version, carName, carPhysicsData);
     }

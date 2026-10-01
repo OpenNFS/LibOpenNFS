@@ -53,6 +53,16 @@ namespace LibOpenNFS::NFS3 {
         }
 
         Car::MetaData carData = _ParseAssetData(fceFile, fedataFile);
+        Shared::FshArchive dashboard;
+        if (std::filesystem::exists(carOutPath + "/dash.qfs") && dashboard.Load(carOutPath + "/dash.qfs")) {
+            if (auto const *image = dashboard.GetTexture("0000")) {
+                auto cockpit = std::make_shared<Car::MetaData::Cockpit>();
+                cockpit->width = image->Width();
+                cockpit->height = image->Height();
+                cockpit->rgba = image->ToRGBA();
+                carData.cockpit = std::move(cockpit);
+            }
+        }
 
         return Car(carData, NFSVersion::NFS_3, carName, carPhysicsData);
     }
@@ -405,7 +415,14 @@ namespace LibOpenNFS::NFS3 {
             }
 
             /* XOBJS - EXTRA OBJECTS */
-            for (uint32_t l = (trackblockIdx * 4); l < (trackblockIdx * 4) + 5; ++l) {
+            constexpr uint32_t ObjectGroupsPerTrackBlock = 4;
+            uint32_t const firstObjectGroup = trackblockIdx * ObjectGroupsPerTrackBlock;
+            // The FRD has four groups per block plus one shared trailing group.
+            // Reading five for every block also imported the next block's first
+            // group, creating coincident scenery and independent prop bodies.
+            auto const endObjectGroup = trackblockIdx + 1 == frdFile.nBlocks ? frdFile.extraObjectBlocks.size() :
+                                        firstObjectGroup + ObjectGroupsPerTrackBlock;
+            for (uint32_t l = firstObjectGroup; l < endObjectGroup; ++l) {
                 for (uint32_t j = 0; j < frdFile.extraObjectBlocks.at(l).nobj; ++j) {
                     // Mesh Data
                     std::vector<glm::vec3> extraObjectVerts;

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <optional>
+#include <memory>
 
 #include "CarGeometry.h"
 #include "Common/NFSVersion.h"
@@ -47,6 +48,16 @@ namespace LibOpenNFS {
             } lamps;
             std::vector<Colour> colours;
             std::vector<CarGeometry> meshes;
+            struct Cockpit {
+                glm::vec3 eyePosition{0, .6f, 0};
+                uint16_t width{}, height{};
+                std::vector<uint8_t> rgba;
+                // Empty for a screen overlay; populated for a 3D dashboard.
+                std::vector<CarGeometry> meshes;
+                enum class Lighting { Always, LightsOff, LightsOn };
+                std::vector<Lighting> meshLighting;
+            };
+            std::shared_ptr<Cockpit const> cockpit;
         };
 
         class PhysicsData {
