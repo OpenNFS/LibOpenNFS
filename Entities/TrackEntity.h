@@ -44,6 +44,8 @@ namespace LibOpenNFS {
 
         TrackBlend blend{TrackBlend::Opaque};
         std::vector<TrackAnimationFrame> animation;
+        // Decoded frames for the older frame-counted playback path.
+        std::vector<TrackAnimationFrame> legacyAnimation;
         float animationFrameSeconds{1.f / 64.f};
         uint16_t animDelay{};
         std::vector<AnimKeyframe> animKeyframes;

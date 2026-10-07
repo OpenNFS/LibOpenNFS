@@ -11,6 +11,7 @@
 #include "TrackEntity.h"
 #include "TrackTextureAsset.h"
 #include "TrackVRoad.h"
+#include "TrackEnvironment.h"
 
 namespace LibOpenNFS {
     namespace Shared { struct TrackSky; }
@@ -32,6 +33,10 @@ namespace LibOpenNFS {
         std::vector<Shared::CameraAnimPoint> cameraAnimation;
         uint16_t cameraAnimationTicksPerFrame{6};
         std::map<uint32_t, TrackTextureAsset> trackTextureAssets;
+
+        std::vector<std::array<std::int16_t, 300>> soundNeighbourhoods;
+        std::vector<RoadEnvironment> environmentRoad;
+        std::vector<CollisionAnimation> collisionAnimations;
 
         // Geometry
         std::vector<TrackVRoad> virtualRoad;

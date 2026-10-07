@@ -145,6 +145,20 @@ namespace LibOpenNFS::NFS3 {
             collision->blocks.push_back(std::move(block));
             collision->polygonObjects.push_back(frdFile.polygonBlocks.at(i).obj);
         }
+        for (auto const &source : collision->virtualRoad) {
+            RoadEnvironment row;
+            row.fixedPosition = {source.refPt.x, source.refPt.y, source.refPt.z};
+            row.position = glm::vec3(source.refPt) / 65536.f;
+            row.quantizedRight = {source.right.x, source.right.y, source.right.z};
+            row.quantizedForward = {source.forward.x, source.forward.y, source.forward.z};
+            row.right = glm::vec3(source.right) / 128.f;
+            row.forward = glm::vec3(source.forward) / 128.f;
+            auto const flags = static_cast<std::uint8_t>(source.unknown >> 16);
+            unsigned const left = flags >> 4, right = flags & 15;
+            row.leftCovered = (left ? left : right) == 2;
+            row.rightCovered = (right ? right : left) == 2;
+            track.environmentRoad.push_back(row);
+        }
         track.nfs3Collision = std::move(collision);
 
         LogInfo("Track loaded successfully");

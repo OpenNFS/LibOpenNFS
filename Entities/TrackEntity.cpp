@@ -1,10 +1,16 @@
 #include "TrackEntity.h"
+#include "../Common/Utils.h"
 
 namespace LibOpenNFS {
     TrackEntity::TrackEntity(uint32_t const entityID, EntityType const entityType, TrackGeometry const &geometry,
                              std::vector<AnimKeyframe> const &animKeyframes, uint16_t const animDelay, uint32_t const flags)
         : type(entityType), geometry(geometry), entityID(entityID), flags(flags), hasGeometry(true), animDelay(animDelay),
           animKeyframes(animKeyframes) {
+        for (auto const &frame : animKeyframes) {
+            auto const &q = frame.od;
+            legacyAnimation.push_back({Utils::FixedToFloat(frame.pt) * glm::vec3(-1, 1, 1),
+                                       glm::normalize(glm::quat(q.x, q.y, q.z, q.w))});
+        }
         this->_SetCollisionParameters();
     }
 

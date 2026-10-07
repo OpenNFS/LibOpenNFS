@@ -142,8 +142,37 @@ namespace LibOpenNFS::NFS4 {
                "Could not load High Stakes reverse speed data: " << p);
         collision->blocks.reserve(frdFile.trackBlocks.size());
         for (auto const &block : frdFile.trackBlocks) {
+            auto &neighbours = track.soundNeighbourhoods.emplace_back();
+            for (unsigned i = 0; i < neighbours.size(); ++i) neighbours[i] = block.header.nbdData[i].blk;
             collision->blocks.push_back({block.header,block.vertices,block.polyVroadData,
                                         block.polygonData,block.xobj,block.xobj2});
+        }
+        for (auto const &source : collision->virtualRoad) {
+            RoadEnvironment row;
+            row.position = source.refPt;
+            row.right = source.right;
+            row.forward = source.forward;
+            auto const flags = source.unknown2[4];
+            row.leftCovered = static_cast<std::uint8_t>(flags) == 2;
+            row.rightCovered = static_cast<std::uint8_t>(flags >> 8) == 2;
+            track.environmentRoad.push_back(row);
+        }
+        std::string identity = track.name;
+        std::transform(identity.begin(), identity.end(), identity.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+        for (auto const &source : collision->animatedObjects) {
+            CollisionAnimation animation;
+            animation.entityID = source.entityIndex;
+            animation.delay = source.delay;
+            animation.collidable = identity == "park" && source.collisionCandidate;
+            auto minimum = source.vertices.at(0), maximum = minimum;
+            for (auto const &vertex : source.vertices) {
+                minimum = glm::min(minimum, vertex);
+                maximum = glm::max(maximum, vertex);
+            }
+            animation.halfExtent = (maximum - minimum) * .5f;
+            for (auto const &frame : source.keyframes)
+                animation.frames.push_back({{frame.pt.x, frame.pt.y, frame.pt.z}, {frame.od.x, frame.od.y, frame.od.z, frame.od.w}});
+            track.collisionAnimations.push_back(std::move(animation));
         }
         track.nfs4Collision = std::move(collision);
 
