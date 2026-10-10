@@ -233,6 +233,8 @@ namespace LibOpenNFS::NFS4 {
     Car::MetaData Loader::_ParseAssetData(FceFile const &fceFile, FedataFile const &fedataFile, NFSVersion version) {
         LogInfo("Parsing FCE File into ONFS Structures");
         Car::MetaData carMetadata;
+        // Preserve the existing MCO conversion; its dimensions are a separate format audit.
+        auto const modelScale = version == NFSVersion::MCO ? glm::vec3(-1.2f, 1.2f, 1.2f) : CAR_SCALE_FACTOR;
         carMetadata.nfs4ModelHalfSize = fceFile.modelHalfSize;
         carMetadata.nfs4RearEngine = fedataFile.engineLocation != 0;
 
@@ -256,7 +258,7 @@ namespace LibOpenNFS::NFS4 {
         }
 
         for (uint32_t dummyIdx{0}; dummyIdx < fceFile.nDummies; ++dummyIdx) {
-            Car::Dummy dummy(fceFile.dummyObjectInfo[dummyIdx].data, fceFile.dummyCoords[dummyIdx] * CAR_SCALE_FACTOR);
+            Car::Dummy dummy(fceFile.dummyObjectInfo[dummyIdx].data, fceFile.dummyCoords[dummyIdx] * modelScale);
             Shared::ReadHighStakesLamp(carMetadata.lamps, dummy.name, dummy.position);
             carMetadata.dummies.emplace_back(dummy);
         }
@@ -269,7 +271,7 @@ namespace LibOpenNFS::NFS4 {
             std::vector<glm::vec2> uvs;
 
             std::string part_name(fceFile.partNames[partIdx]);
-            glm::vec3 center{fceFile.partCoords[partIdx] * CAR_SCALE_FACTOR};
+            glm::vec3 center{fceFile.partCoords[partIdx] * modelScale};
             FceFile::CarPart const &part{fceFile.carParts[partIdx]};
 
             vertices.reserve(fceFile.partNumVertices[partIdx]);
@@ -279,10 +281,10 @@ namespace LibOpenNFS::NFS4 {
             uvs.reserve(fceFile.partNumTriangles[partIdx] * 3);
 
             for (uint32_t vert_Idx{0}; vert_Idx < fceFile.partNumVertices[partIdx]; ++vert_Idx) {
-                vertices.emplace_back(part.vertices[vert_Idx] * CAR_SCALE_FACTOR);
+                vertices.emplace_back(part.vertices[vert_Idx] * modelScale);
             }
             for (uint32_t normal_Idx{0}; normal_Idx < fceFile.partNumVertices[partIdx]; ++normal_Idx) {
-                normals.emplace_back(part.normals[normal_Idx] * CAR_SCALE_FACTOR);
+                normals.emplace_back(part.normals[normal_Idx] * modelScale);
             }
             for (uint32_t tri_Idx = {0}; tri_Idx < fceFile.partNumTriangles[partIdx]; ++tri_Idx) {
                 polygonFlags.emplace_back(part.triangles[tri_Idx].polygonFlags);
@@ -339,6 +341,19 @@ namespace LibOpenNFS::NFS4 {
             texId++;
         }
 
+        Shared::FshArchive effects;
+        auto const effectsPath = std::filesystem::path(track.texturePath).parent_path().parent_path().parent_path() / "gameart/sfx.fsh";
+        if (!effects.Load(effectsPath.string()))
+            throw std::runtime_error("Could not load High Stakes lane textures: " + effectsPath.string());
+        for (uint32_t lane = 0; lane < LANE_TEXTURE_COUNT; ++lane) {
+            auto const *texture = effects.GetTexture("lin" + std::to_string(lane));
+            if (!texture) throw std::runtime_error("Missing High Stakes lane texture lin" + std::to_string(lane));
+            auto const id = texId + lane;
+            textureAssetMap[id] = TrackTextureAsset(id, texture->Width(), texture->Height(), texture->ToRGBA());
+            max_width = std::max(max_width, size_t(texture->Width()));
+            max_height = std::max(max_height, size_t(texture->Height()));
+        }
+
         // Now that maximum width/height is known, set the Max U/V for the texture
         for (auto &[id, textureAsset] : textureAssetMap) {
             // Attempt to remove potential for sampling texture from transparent area
@@ -352,6 +367,7 @@ namespace LibOpenNFS::NFS4 {
     std::pair<std::vector<TrackBlock>, std::vector<TrackEntity>> Loader::_ParseFRDModels(FrdFile const &frdFile, Track &track) {
         LogInfo("Parsing FRD file into ONFS GL structures");
         std::vector<TrackBlock> trackBlocks;
+        auto const laneTextureBase = static_cast<uint32_t>(track.trackTextureAssets.size()) - LANE_TEXTURE_COUNT;
         trackBlocks.reserve(frdFile.nBlocks);
         std::vector<TrackEntity> globalObjects;
         uint32_t vroadCount{0};
@@ -494,16 +510,25 @@ namespace LibOpenNFS::NFS4 {
 
             // Get indices from Chunks 4+ for High Res polys, Chunk 6 for Road Lanes
             for (uint32_t lodChunkIdx = PolygonChunkType::HIGH_RES_TRACK; lodChunkIdx <= PolygonChunkType::HIGH_RES_MISC4; ++lodChunkIdx) {
+                // Each chunk owns its triangles. Carrying these arrays forward
+                // duplicates road geometry and mixes it into the lane overlay.
+                vertexIndices.clear();
+                textureIndices.clear();
+                uvs.clear();
+                normals.clear();
+                accumulatedObjectFlags = 0;
                 // Get the polygon data for this road section
                 auto const &chunkPolygonData{rawTrackBlock.polygonData.at(lodChunkIdx)};
+                if (chunkPolygonData.empty()) continue;
 
                 for (uint32_t polyIdx{0}; polyIdx < rawTrackBlock.header.sz[lodChunkIdx]; ++polyIdx) {
                     auto const &polygon{chunkPolygonData[polyIdx]};
+                    auto const textureId = polygon.texture_id() + (lodChunkIdx == PolygonChunkType::LANES ? laneTextureBase : 0);
                     // Convert the UV's into ONFS space, to enable tiling/mirroring etc based on NFS texture flags
-                    if (!track.trackTextureAssets.contains(polygon.texture_id())) {
-                        track.trackTextureAssets[polygon.texture_id()] = TrackTextureAsset(polygon.texture_id(), 64, 64, "", "");
+                    if (!track.trackTextureAssets.contains(textureId)) {
+                        track.trackTextureAssets[textureId] = TrackTextureAsset(textureId, 64, 64, "", "");
                     }
-                    TrackTextureAsset trackTextureAsset{track.trackTextureAssets.at(polygon.texture_id())};
+                    TrackTextureAsset trackTextureAsset{track.trackTextureAssets.at(textureId)};
                     std::vector<glm::vec2> temp_uvs{{1.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 0.0f}};
                     std::vector<glm::vec2> transformedUVs{trackTextureAsset.ScaleUVs(temp_uvs, false, !polygon.invert(), polygon.rotate(),
                                                                                      polygon.mirror_x(), polygon.mirror_y())};
@@ -517,7 +542,7 @@ namespace LibOpenNFS::NFS4 {
                     for (auto &quadToTriVertNumber : quadToTriVertNumbers) {
                         normals.emplace_back(normal);
                         vertexIndices.emplace_back(polygon.vertex[quadToTriVertNumber]);
-                        textureIndices.emplace_back(polygon.texture_id());
+                        textureIndices.emplace_back(textureId);
                     }
 
                     accumulatedObjectFlags |= polygon.texflags;
@@ -627,12 +652,13 @@ namespace LibOpenNFS::NFS4 {
             // Transform NFS3/4 coords into ONFS 3d space
             glm::vec3 position{vroad.refPt * TRACK_SCALE_FACTOR};
             position.y += 0.2f;
-            auto right{vroad.right / 128.f};
+            // HS stores floating-point directions, unlike NFS3's signed bytes.
+            auto right{vroad.right * TRACK_SCALE_FACTOR};
             auto forward{vroad.forward * TRACK_SCALE_FACTOR};
             auto normal{vroad.normal * TRACK_SCALE_FACTOR};
 
-            glm::vec3 leftWall{(vroad.leftWall * TRACK_SCALE_FACTOR) * vroad.right};
-            glm::vec3 rightWall{(vroad.rightWall * TRACK_SCALE_FACTOR) * vroad.right};
+            glm::vec3 leftWall{vroad.leftWall * right};
+            glm::vec3 rightWall{vroad.rightWall * right};
 
             virtualRoad.emplace_back(position, glm::vec3(0, 0, 0), normal, forward, right, leftWall, rightWall, vroad.unknown2[0]);
         }

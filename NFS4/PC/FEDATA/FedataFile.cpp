@@ -2,6 +2,7 @@
 
 
 #include <Common/Logging.h>
+#include <Common/TextEncoding.h>
 
 namespace LibOpenNFS::NFS4 {
     bool FedataFile::Load(std::string const &fedataPath, FedataFile &fedataFile) {
@@ -38,6 +39,7 @@ namespace LibOpenNFS::NFS4 {
         onfs_check(safe_read(ifstream, menuNameOffset));
         ifstream.seekg(menuNameOffset, std::ios::beg);
         onfs_check(std::getline(ifstream, menuName, '\0'));
+        menuName = Windows1252ToUtf8(menuName);
 
         // Jump to location of FILEPOS table for car colour names
         ifstream.seekg(COLOUR_TABLE_OFFSET, std::ios::beg);
@@ -48,7 +50,7 @@ namespace LibOpenNFS::NFS4 {
         std::string colourName;
         ifstream.seekg(colourNameOffset, std::ios::beg);
         while (std::getline(ifstream, colourName, '\0')) {
-            primaryColourNames.emplace_back(colourName.begin(), colourName.end());
+            primaryColourNames.push_back(Windows1252ToUtf8(colourName));
         }
 
         return true;

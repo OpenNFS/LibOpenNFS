@@ -580,12 +580,12 @@ namespace LibOpenNFS::NFS3 {
             position.y += 0.2f;
 
             // Get VROAD right vector
-            auto right{(glm::vec3(vroad.right) / 128.f)};
+            auto right{(glm::vec3(vroad.right) / 128.f) * TRACK_SCALE_FACTOR};
             auto forward{(glm::vec3(vroad.forward) / 128.f) * TRACK_SCALE_FACTOR};
             auto normal{(glm::vec3(vroad.normal) / 128.f) * TRACK_SCALE_FACTOR};
 
-            glm::vec3 leftWall{((vroad.leftWall / 65536.0f) * TRACK_SCALE_FACTOR) * right};
-            glm::vec3 rightWall{((vroad.rightWall / 65536.0f) * TRACK_SCALE_FACTOR) * right};
+            glm::vec3 leftWall{(vroad.leftWall / 65536.0f) * right};
+            glm::vec3 rightWall{(vroad.rightWall / 65536.0f) * right};
 
             virtualRoad.emplace_back(position, glm::vec3(0, 0, 0), normal, forward, right, leftWall, rightWall, vroad.unknown);
         }

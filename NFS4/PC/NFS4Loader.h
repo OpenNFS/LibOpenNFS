@@ -11,7 +11,10 @@
 
 namespace LibOpenNFS::NFS4 {
     constexpr glm::vec3 TRACK_SCALE_FACTOR(-1, 1, 1);
-    constexpr glm::vec3 CAR_SCALE_FACTOR(-1.2, 1.2, 1.2);
+    // FCE geometry and FRD roads use the same world units. Only handedness changes.
+    constexpr glm::vec3 CAR_SCALE_FACTOR(-1, 1, 1);
+    // Lane polygons index lin0..lin9 in gameart/sfx.fsh, not the track QFS.
+    constexpr uint32_t LANE_TEXTURE_COUNT = 10;
 
     class Loader {
       public:
