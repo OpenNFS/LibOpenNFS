@@ -1,5 +1,8 @@
 #include "NFS2Loader.h"
 #include "PerformanceData.h"
+#include "TextureMapping.h"
+#include "TrackSky.h"
+#include "TrackAnimation.h"
 
 #include "Common/Logging.h"
 #include "Common/TextureUtils.h"
@@ -89,6 +92,8 @@ namespace LibOpenNFS::NFS2 {
         track.cameraAnimation = canFile.animPoints;
         track.cameraAnimationTicksPerFrame = canFile.ticksPerFrame;
         track.trackTextureAssets = _ParseTextures(track);
+        if (nfsVersion == NFSVersion::NFS_2 || nfsVersion == NFSVersion::NFS_2_SE)
+            track.sky = std::make_shared<Shared::TrackSky>(LoadSky(track));
         track.trackBlocks = _ParseTRKModels(trkFile, colFile, track);
         track.globalObjects = _ParseCOLModels(colFile, track);
         track.virtualRoad = _ParseVirtualRoad(colFile);
@@ -407,7 +412,7 @@ namespace LibOpenNFS::NFS2 {
                             TrackTextureAsset textureAsset = track.trackTextureAssets.at(polygonTexture.texNumber);
                             // Convert the UV's into ONFS space, to enable tiling/mirroring etc based on NFS texture flags
                             std::vector<glm::vec2> uvs{{1.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 0.0f}};
-                            std::vector<glm::vec2> transformedUVs = textureAsset.ScaleUVs(uvs, false, std::is_same_v<Platform, PS1>, 0);
+                            auto const transformedUVs = std::is_same_v<Platform, PC> ? TextureCoordinates(polygonTexture.alignmentData, textureAsset) : textureAsset.ScaleUVs(uvs, false, true, 0);
                             structureUVs.insert(structureUVs.end(), transformedUVs.begin(), transformedUVs.end());
 
                             // Calculate the normal, as no provided data
@@ -436,6 +441,7 @@ namespace LibOpenNFS::NFS2 {
                         } else {
                             trackBlock.objects.emplace_back(rawTrackBlock.serialNum + structureIdx, EntityType::OBJ_POLY, structureModel,
                                                             animKeyframes, animDelay, 0);
+                            if constexpr (std::is_same_v<Platform, PC>) DecodeAnimation(trackBlock.objects.back());
                         }
                     }
                 }
@@ -474,7 +480,8 @@ namespace LibOpenNFS::NFS2 {
                     // Convert the UV's into ONFS space, to enable tiling/mirroring etc based on NFS texture flags
                     std::vector<glm::vec2> uvs{{1.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 0.0f}};
                     std::vector<glm::vec2> transformedUVs =
-                        textureAsset.ScaleUVs(uvs, false, std::is_same_v<Platform, PS1>, (polygonTexture.alignmentData >> 11) & 3);
+                        std::is_same_v<Platform, PC> ? TextureCoordinates(polygonTexture.alignmentData, textureAsset) :
+                        textureAsset.ScaleUVs(uvs, false, true, (polygonTexture.alignmentData >> 11) & 3);
                     trackBlockUVs.insert(trackBlockUVs.end(), transformedUVs.begin(), transformedUVs.end());
                     // Calculate the normal, as no provided data
                     glm::vec3 normal = Utils::CalculateQuadNormal(trackBlockVertices[rawTrackBlock.polygonTable[polyIdx].vertex[0]],
@@ -606,13 +613,10 @@ namespace LibOpenNFS::NFS2 {
                                                globalStructureVertices[structures[structureIdx].polygonTable[polyIdx].vertex[2]],
                                                globalStructureVertices[structures[structureIdx].polygonTable[polyIdx].vertex[3]]);
 
-                // TODO: Use textures alignment data to modify these UV's
-                globalStructureUVs.emplace_back(1.0f * textureAsset.maxU, 1.0f * textureAsset.maxV);
-                globalStructureUVs.emplace_back(0.0f * textureAsset.maxU, 1.0f * textureAsset.maxV);
-                globalStructureUVs.emplace_back(0.0f * textureAsset.maxU, 0.0f * textureAsset.maxV);
-                globalStructureUVs.emplace_back(1.0f * textureAsset.maxU, 1.0f * textureAsset.maxV);
-                globalStructureUVs.emplace_back(0.0f * textureAsset.maxU, 0.0f * textureAsset.maxV);
-                globalStructureUVs.emplace_back(1.0f * textureAsset.maxU, 0.0f * textureAsset.maxV);
+                std::vector<glm::vec2> const baseUVs{{1,1},{0,1},{0,0},{1,1},{0,0},{1,0}};
+                auto const transformedUVs = std::is_same_v<Platform, PC> ? TextureCoordinates(polygonTexture.alignmentData, textureAsset) :
+                    textureAsset.ScaleUVs(baseUVs, false, false);
+                globalStructureUVs.insert(globalStructureUVs.end(), transformedUVs.begin(), transformedUVs.end());
 
                 // Two triangles per raw quad, hence 6 vertices. Normal data and texture index required per-vertex.
                 for (auto &quadToTriVertNumber : quadToTriVertNumbers) {
@@ -630,6 +634,7 @@ namespace LibOpenNFS::NFS2 {
                 colEntities.emplace_back(structureIdx, EntityType::GLOBAL, globalStructureModel, 0);
             } else {
                 colEntities.emplace_back(structureIdx, EntityType::GLOBAL, globalStructureModel, animKeyframes, animDelay, 0);
+                if constexpr (std::is_same_v<Platform, PC>) DecodeAnimation(colEntities.back());
             }
         }
 

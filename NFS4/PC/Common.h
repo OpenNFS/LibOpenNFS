@@ -24,11 +24,8 @@ namespace LibOpenNFS::NFS4 {
         [[nodiscard]] bool mirror_x() const {
             return (texflags & 0x0010) != 0;
         }
-        [[nodiscard]] bool invert() const {
-            return (texflags & 0x0008) != 0;
-        }
-        [[nodiscard]] bool rotate() const {
-            return (texflags & 0x0004) != 0;
+        [[nodiscard]] uint8_t rotate() const {
+            return (texflags >> 2) & 3;
         }
         [[nodiscard]] bool is_lane() const {
             return (texflags & 0x0800) != 0;

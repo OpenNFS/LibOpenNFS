@@ -46,10 +46,17 @@ namespace LibOpenNFS::Shared {
                 geometry.m_shadingData.clear();
                 geometry.m_vertexIndices.clear();
                 geometry.m_debugData.clear();
+                geometry.textureAnimations.clear();
                 auto const &source = object.geometry;
                 for (std::size_t vertex = 0; vertex < source.m_vertices.size(); ++vertex) {
                     if (textures.at(source.m_textureIndices[vertex]).blend != blend)
                         continue;
+                    for (auto const &animation : source.textureAnimations)
+                        if (animation.firstVertex == vertex) {
+                            auto copy = animation;
+                            copy.firstVertex = geometry.m_vertices.size();
+                            geometry.textureAnimations.push_back(std::move(copy));
+                        }
                     geometry.m_vertexIndices.push_back(static_cast<uint32_t>(geometry.m_vertices.size()));
                     geometry.m_vertices.push_back(source.m_vertices[vertex]);
                     geometry.m_normals.push_back(source.m_normals[vertex]);

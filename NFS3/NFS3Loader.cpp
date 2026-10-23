@@ -1,3 +1,4 @@
+#include "TextureAnimation.h"
 #include "NFS3Loader.h"
 #include "CollisionData.h"
 #include <Shared/CarLights.h>
@@ -422,6 +423,7 @@ namespace LibOpenNFS::NFS3 {
                         }
                         TrackGeometry trackBlockModel(trackBlockVerts, normals, uvs, textureIndices, vertexIndices, trackBlockShadingData,
                                                       rawTrackBlockCenter);
+                        DecodeTextureAnimations(trackBlockModel, objectPolygons, frdFile, track.trackTextureAssets);
                         trackBlock.objects.emplace_back((j + 1) * (objectIdx + 1), EntityType::OBJ_POLY, trackBlockModel,
                                                         accumulatedObjectFlags);
                     }
@@ -479,6 +481,7 @@ namespace LibOpenNFS::NFS3 {
                     glm::vec3 extraObjectCenter{extraObjectData.ptRef * TRACK_SCALE_FACTOR};
                     auto extraObjectModel{TrackGeometry(extraObjectVerts, normals, uvs, textureIndices, vertexIndices,
                                                         extraObjectShadingData, extraObjectCenter)};
+                    DecodeTextureAnimations(extraObjectModel, extraObjectData.polyData, frdFile, track.trackTextureAssets, true);
                     if (extraObjectData.crosstype == 3) {
                         auto extraObjectEntity{TrackEntity(l, EntityType::XOBJ, extraObjectModel, extraObjectData.animKeyframes,
                                                            extraObjectData.AnimDelay, accumulatedObjectFlags)};
@@ -529,6 +532,8 @@ namespace LibOpenNFS::NFS3 {
             }
             // Get indices from Chunk 4 and 5 for High Res polys, Chunk 6 for Road Lanes
             for (uint32_t lodChunkIdx = 4; lodChunkIdx <= 6; lodChunkIdx++) {
+                vertexIndices.clear(); textureIndices.clear(); uvs.clear(); normals.clear();
+                accumulatedObjectFlags = 0;
                 // If there are no lane markers in the lane chunk, skip
                 if ((lodChunkIdx == 6) && (rawTrackBlock.nVertices <= rawTrackBlock.nHiResVert)) {
                     continue;
@@ -536,6 +541,7 @@ namespace LibOpenNFS::NFS3 {
 
                 // Get the polygon data for this road section
                 std::vector<PolygonData> chunkPolygonData{trackPolygonBlock.poly[lodChunkIdx]};
+                if (chunkPolygonData.empty()) continue;
 
                 for (uint32_t polyIdx = 0; polyIdx < trackPolygonBlock.sz[lodChunkIdx]; polyIdx++) {
                     TexBlock polygonTexture{frdFile.textureBlocks[chunkPolygonData[polyIdx].textureId]};
@@ -558,6 +564,7 @@ namespace LibOpenNFS::NFS3 {
                 }
                 auto roadModel{
                     TrackGeometry(roadVertices, normals, uvs, textureIndices, vertexIndices, roadShadingData, rawTrackBlockCenter)};
+                DecodeTextureAnimations(roadModel, chunkPolygonData, frdFile, track.trackTextureAssets);
                 if (lodChunkIdx == 6) {
                     trackBlock.lanes.emplace_back(-1, EntityType::LANE, roadModel, accumulatedObjectFlags);
                 } else {

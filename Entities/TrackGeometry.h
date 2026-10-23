@@ -3,6 +3,15 @@
 #include "Geometry.h"
 
 namespace LibOpenNFS {
+    struct TrackTextureFrame {
+        uint32_t texture{};
+        std::vector<glm::vec2> uvs;
+    };
+    struct TrackTextureAnimation {
+        size_t firstVertex{};
+        float frameSeconds{1.f/64.f};
+        std::vector<TrackTextureFrame> frames;
+    };
     class TrackGeometry : public Geometry {
     public:
         TrackGeometry();
@@ -14,5 +23,6 @@ namespace LibOpenNFS {
         std::vector<uint32_t> m_textureIndices;
         std::vector<glm::vec4> m_shadingData;
         std::vector<uint32_t> m_debugData;
+        std::vector<TrackTextureAnimation> textureAnimations;
     };
 } // namespace LibOpenNFS

@@ -1,3 +1,5 @@
+#include "TextureAnimation.h"
+#include "TextureMapping.h"
 #include "NFS4Loader.h"
 #include <Shared/CarLights.h>
 #include <Shared/TrackMaterials.h>
@@ -237,15 +239,13 @@ namespace LibOpenNFS::NFS4 {
         auto const modelScale = version == NFSVersion::MCO ? glm::vec3(-1.2f, 1.2f, 1.2f) : CAR_SCALE_FACTOR;
         carMetadata.nfs4ModelHalfSize = fceFile.modelHalfSize;
         carMetadata.nfs4RearEngine = fedataFile.engineLocation != 0;
+        if (version == NFSVersion::NFS_4) carMetadata.paintAlphaCodes = {224, 96, 160, 32};
 
         // Go get car metadata from FEDATA
         carMetadata.name = fedataFile.menuName;
 
         // Grab colours
         for (uint32_t colourIdx{0}; colourIdx < fceFile.nColours; ++colourIdx) {
-            if (fceFile.nColours == 1) {
-                break;
-            }
             auto [Hp, Sp, Bp, Tp] = fceFile.primaryColours[colourIdx];
             auto [Hs, Ss, Bs, Ts] = fceFile.secondaryColours[colourIdx];
             // Bonus cars such as KNOC have more FCE paint definitions than
@@ -254,6 +254,10 @@ namespace LibOpenNFS::NFS4 {
                 fedataFile.primaryColourNames[colourIdx] : std::string{};
             Car::Colour originalPrimaryColour(colourName, TextureUtils::HSLToRGB(glm::vec4(Hp, Sp, Bp, Tp)),
                                               TextureUtils::HSLToRGB(glm::vec4(Hs, Ss, Bs, Ts)));
+            auto const interior = fceFile.interiorColours[colourIdx];
+            auto const driver = fceFile.driverHairColours[colourIdx];
+            originalPrimaryColour.colourInterior = TextureUtils::HSLToRGB({interior.H, interior.S, interior.B, interior.T});
+            originalPrimaryColour.colourDriver = TextureUtils::HSLToRGB({driver.H, driver.S, driver.B, driver.T});
             carMetadata.colours.emplace_back(originalPrimaryColour);
         }
 
@@ -451,9 +455,7 @@ namespace LibOpenNFS::NFS4 {
                         /// Convert the UV's into ONFS space, to enable tiling/mirroring etc based on NFS texture
                         // flags
                         TrackTextureAsset trackTextureAsset{track.trackTextureAssets.at(polygon.texture_id())};
-                        std::vector<glm::vec2> temp_uvs{{1.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 0.0f}};
-                        std::vector<glm::vec2> transformedUVs{trackTextureAsset.ScaleUVs(
-                            temp_uvs, false, !polygon.invert(), polygon.rotate(), polygon.mirror_x(), polygon.mirror_y())};
+                        auto const transformedUVs = TextureCoordinates(polygon, trackTextureAsset);
                         xobj_uvs.insert(xobj_uvs.end(), transformedUVs.begin(), transformedUVs.end());
 
                         glm::vec3 const normal{
@@ -473,6 +475,7 @@ namespace LibOpenNFS::NFS4 {
                     glm::vec3 extraObjectCenter{objectHeader.pt * TRACK_SCALE_FACTOR};
                     auto extraObjectModel{TrackGeometry(extraObjectVerts, normals, xobj_uvs, textureIndices, vertexIndices,
                                                         extraObjectShadingData, extraObjectCenter)};
+                    DecodeTextureAnimations(extraObjectModel, object->polygons, track.trackTextureAssets);
                     auto &entity =
                         trackBlock.objects.emplace_back(roadsideIndex, EntityType::XOBJ, extraObjectModel, accumulatedObjectFlags);
                     // Reference IDs omit some non-interactive meshes. Associate
@@ -529,9 +532,7 @@ namespace LibOpenNFS::NFS4 {
                         track.trackTextureAssets[textureId] = TrackTextureAsset(textureId, 64, 64, "", "");
                     }
                     TrackTextureAsset trackTextureAsset{track.trackTextureAssets.at(textureId)};
-                    std::vector<glm::vec2> temp_uvs{{1.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 0.0f}};
-                    std::vector<glm::vec2> transformedUVs{trackTextureAsset.ScaleUVs(temp_uvs, false, !polygon.invert(), polygon.rotate(),
-                                                                                     polygon.mirror_x(), polygon.mirror_y())};
+                    auto const transformedUVs = TextureCoordinates(polygon, trackTextureAsset);
                     uvs.insert(uvs.end(), transformedUVs.begin(), transformedUVs.end());
 
                     glm::vec3 const normal{
@@ -549,6 +550,7 @@ namespace LibOpenNFS::NFS4 {
                 }
                 auto roadModel{
                     TrackGeometry(roadVertices, normals, uvs, textureIndices, vertexIndices, roadShadingData, rawTrackBlockCenter)};
+                DecodeTextureAnimations(roadModel, chunkPolygonData, track.trackTextureAssets, lodChunkIdx == PolygonChunkType::LANES ? laneTextureBase : 0);
                 if (lodChunkIdx == PolygonChunkType::LANES) {
                     trackBlock.lanes.emplace_back(-1, EntityType::LANE, roadModel, accumulatedObjectFlags);
                 } else {
@@ -606,9 +608,7 @@ namespace LibOpenNFS::NFS4 {
                     /// Convert the UV's into ONFS space, to enable tiling/mirroring etc based on NFS texture
                     // flags
                     TrackTextureAsset trackTextureAsset{track.trackTextureAssets.at(polygon.texture_id())};
-                    std::vector<glm::vec2> temp_uvs{{1.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 0.0f}};
-                    std::vector<glm::vec2> transformedUVs{trackTextureAsset.ScaleUVs(
-                        temp_uvs, false, !polygon.invert(), polygon.rotate(), polygon.mirror_x(), polygon.mirror_y())};
+                    auto const transformedUVs = TextureCoordinates(polygon, trackTextureAsset);
                     xobj_uvs.insert(xobj_uvs.end(), transformedUVs.begin(), transformedUVs.end());
 
                     glm::vec3 const normal{
@@ -630,6 +630,7 @@ namespace LibOpenNFS::NFS4 {
                     extraObjectCenter = Utils::FixedToFloat(AnimKeyframes.front().pt) * TRACK_SCALE_FACTOR;
                 auto extraObjectModel{TrackGeometry(extraObjectVerts, normals, xobj_uvs, textureIndices, vertexIndices,
                                                     extraObjectShadingData, extraObjectCenter)};
+                DecodeTextureAnimations(extraObjectModel, object->polygons, track.trackTextureAssets);
                 if (AnimKeyframes.empty()) {
                     globalObjects.emplace_back(static_cast<uint32_t>(globalObjects.size()), EntityType::GLOBAL, extraObjectModel, accumulatedObjectFlags);
                 } else {

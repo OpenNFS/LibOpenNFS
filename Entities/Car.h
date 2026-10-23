@@ -28,6 +28,8 @@ namespace LibOpenNFS {
             std::string colourName;
             glm::vec4 colour;
             glm::vec4 colourSecondary;
+            glm::vec4 colourInterior{1.f};
+            glm::vec4 colourDriver{1.f};
             Colour(std::string const &colourName, glm::vec4 const colour, glm::vec4 const colourSecondary = {0.0, 0.0, 0.0, 0.0}) {
                 this->colourName = colourName;
                 this->colour = colour;
@@ -47,6 +49,9 @@ namespace LibOpenNFS {
                 std::optional<glm::vec3> frontLeft, frontRight, rearLeft, rearRight;
             } lamps;
             std::vector<Colour> colours;
+            // Primary, secondary, interior and driver palette selectors stored
+            // in texture alpha. Negative values retain the legacy material path.
+            glm::vec4 paintAlphaCodes{-1.f};
             std::vector<CarGeometry> meshes;
             struct Cockpit {
                 glm::vec3 eyePosition{0, .6f, 0};
