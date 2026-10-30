@@ -10,6 +10,7 @@ file(GLOB CRP_LIB_SOURCES
 set(LIBOPENNFS_SOURCES
         LibOpenNFS.h
         Shared/HUD/HudLayout.cpp
+        Shared/ParticleAssets.cpp
         Common/Utils.cpp
         Common/TextureUtils.cpp
         Entities/BaseLight.cpp

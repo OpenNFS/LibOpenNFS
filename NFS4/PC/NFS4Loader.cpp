@@ -17,6 +17,7 @@
 #include <Shared/HRZ/TrackSky.h>
 
 #include <sstream>
+#include <cmath>
 
 namespace LibOpenNFS::NFS4 {
     Car Loader::LoadCar(std::string const &carBasePath, std::string const &carOutPath, NFSVersion version) {
@@ -115,7 +116,8 @@ namespace LibOpenNFS::NFS4 {
         auto const conditionSuffix = Shared::TrackConditionSuffix(conditions.night, conditions.weather);
 
         frdPath = trackBasePath + "/" + "tr.frd";
-        canPath = trackBasePath + "/" + "tr00.can";
+        // 0041e760 loads slot zero from 00a; 00 is not a race-intro slot.
+        canPath = trackBasePath + "/tr00a.can";
 
         FrdFile frdFile;
         Shared::CanFile canFile;
@@ -123,7 +125,16 @@ namespace LibOpenNFS::NFS4 {
         // Load FRD file to get track block specific data
         ASSERT(FrdFile::Load(frdPath, frdFile), "Could not load FRD file: " << frdPath);
         // Load camera intro/outro animation data
-        ASSERT(Shared::CanFile::Load(canPath, canFile), "Could not load CAN file (camera animation): " << canPath);
+        if (!Shared::CanFile::Load(canPath, canFile)) {
+            LogWarning("Race intro camera unavailable: %s", canPath.c_str());
+            canFile = {};
+        }
+        // High Stakes converts the authored NFS3-scale offsets to world units
+        // on load (0041e760). Keep this correction at the asset boundary.
+        constexpr float CameraPositionScale = static_cast<float>(1.0 / 1.3);
+        for (auto &point : canFile.animPoints)
+            for (unsigned axis = 0; axis < 3; ++axis)
+                point.pt[axis] = static_cast<int>(std::nearbyint(static_cast<float>(point.pt[axis]) * CameraPositionScale));
 
         track.nBlocks = frdFile.nBlocks;
         track.sky = std::make_shared<Shared::TrackSky>(Shared::LoadNFS4Sky(p/"sky.qfs",p/("tr"+conditionSuffix+".ini"),conditions,
