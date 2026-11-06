@@ -37,6 +37,9 @@ namespace LibOpenNFS::Shared {
             return m_format;
         }
 
+        bool StorageRotated() const { return m_storageRotated; }
+        void SetStorageRotated(bool rotated) { m_storageRotated = rotated; }
+
         bool HasPalette() const {
             return m_format == PixelFormat::Indexed8Bit || m_format == PixelFormat::Indexed8BitPSH || m_format == PixelFormat::Indexed4Bit;
         }
@@ -113,6 +116,7 @@ namespace LibOpenNFS::Shared {
         Palette m_palette;
         std::vector<uint8_t> m_alphaData;
         bool m_hasAlphaAttachment = false;
+        bool m_storageRotated = false;
 
         // Conversion methods
         void ConvertIndexed4ToARGB32(std::vector<uint32_t> &output) const;

@@ -11,11 +11,12 @@
 #include <Shared/FSH/QfsCompression.h>
 
 namespace LibOpenNFS::NFS2 {
-    // PC p<car>.DAT. Field order/types are recorded in the shipped P*.DES
-    // descriptions. Fixed fields are signed little-endian 16.16 values.
+    // PC p<car>.DAT and PS1 zp<car>.DAT/QDA. Field order/types are recorded
+    // in the shipped P*.DES descriptions. Fixed fields are signed 16.16.
+    // NFS3 PS1 appends three values to the same 356-byte performance record.
     inline std::optional<Car::PhysicsData> ReadPerformanceData(std::span<uint8_t const> bytes) {
         constexpr size_t recordSize = 356;
-        if (bytes.size() != recordSize) return std::nullopt;
+        if (bytes.size() != recordSize && bytes.size() != recordSize + 12) return std::nullopt;
         auto integer = [&](size_t offset) {
             uint32_t value = uint32_t(bytes[offset]) | uint32_t(bytes[offset+1]) << 8 |
                              uint32_t(bytes[offset+2]) << 16 | uint32_t(bytes[offset+3]) << 24;
@@ -70,7 +71,13 @@ namespace LibOpenNFS::NFS2 {
         float const peakTorque = *std::max_element(result.torqueCurve.begin(), result.torqueCurve.end());
         result.maxEngineForce = peakTorque * result.velocityToRpmRatioManual[2] *
                                 result.gearEfficiencyManual[2] * radiansPerRpm * .5f;
-        result.wheelFriction = result.lateralAccelerationGripMultiplier;
+        // The original grip multiplier is not Bullet's tyre friction value.
+        // Retain the engine's calibrated raycast-vehicle friction baseline.
+        // Bullet needs a physical road-wheel limit. The legacy 0.15-radian
+        // default gives these cars a turning circle too wide for tight bends.
+        // This is an adapter setting, not an original simulation coefficient.
+        constexpr float maximumBulletSteeringAngle = .5f;
+        result.steeringClamp = maximumBulletSteeringAngle;
         if (result.maxEngineForce <= 0 || result.maxEngineForce > 100000) return std::nullopt;
         return result;
     }
@@ -83,9 +90,10 @@ namespace LibOpenNFS::NFS2 {
         if (!input.read(reinterpret_cast<char *>(bytes.data()), bytes.size())) return std::nullopt;
         try {
             if (bytes.size() >= 2 && bytes[1] == 0xfb && (bytes[0] & 0xf8) == 0x30)
-                bytes = Shared::DecompressQfs3(bytes, 356);
+                bytes = Shared::DecompressQfs3(bytes, 368);
             else if (Shared::QfsCompression::IsCompressed(bytes)) {
-                if (Shared::QfsCompression::GetUncompressedSize(bytes.data()) != 356) return std::nullopt;
+                auto const size = Shared::QfsCompression::GetUncompressedSize(bytes.data());
+                if (size != 356 && size != 368) return std::nullopt;
                 bytes = Shared::QfsCompression::Decompress(bytes);
             }
             return ReadPerformanceData(bytes);

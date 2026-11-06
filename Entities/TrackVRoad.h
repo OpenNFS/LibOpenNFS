@@ -10,6 +10,10 @@ namespace LibOpenNFS {
         glm::vec3 position;
         glm::vec3 normal, forward, right;
         glm::vec3 leftWall, rightWall, respawn;
+        // Offset from the raw reference line to the recommended driving path.
+        // Kept separate from respawn: wide scenery bounds need not describe
+        // the authored racing line.
+        glm::vec3 drivingLineOffset{};
         uint32_t unknown; // Unknown data?
     };
 } // namespace LibOpenNFS

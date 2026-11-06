@@ -18,11 +18,11 @@
 #define bswap_32(x) __builtin_bswap32(x)
 #endif
 
-template <typename T> [[nodiscard]] static bool safe_read(std::ifstream &ifstream, T &structure, size_t const size = sizeof(T)) {
+template <typename T> [[nodiscard]] static bool safe_read(std::istream &ifstream, T &structure, size_t const size = sizeof(T)) {
     return ifstream.read((char *)&structure, (std::streamsize)size).gcount() == size;
 }
 
-template <typename T> [[nodiscard]] static bool safe_read(std::ifstream &ifstream, std::vector<T> &vec) {
+template <typename T> [[nodiscard]] static bool safe_read(std::istream &ifstream, std::vector<T> &vec) {
     return ifstream.read((char *)vec.data(), (std::streamsize)vec.size() * sizeof(T)).gcount() == vec.size() * sizeof(T);
 }
 

@@ -10,6 +10,7 @@ namespace LibOpenNFS::NFS2 {
         unsigned const flags = alignmentData >> 8;
         // COL byte +3: mirror first, then turn. These flags have priority:
         // U wins over V, and 90 wins over 180 over 270 if several are set.
+        // NFS3 PS1 uses the same permutation: PAL 80067b18/800c49bc.
         std::array<unsigned,4> order{0,1,2,3};
         if (flags & mirrorU) order = {1,0,3,2};
         else if (flags & mirrorV) order = {3,2,1,0};

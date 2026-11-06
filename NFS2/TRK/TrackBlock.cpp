@@ -23,10 +23,15 @@ template <typename Platform> bool TrackBlock<Platform>::_SerializeIn(std::ifstre
     onfs_check(safe_read(ifstream, nLowResVert));
     onfs_check(safe_read(ifstream, nMedResVert));
     onfs_check(safe_read(ifstream, nHighResVert));
-    onfs_check(safe_read(ifstream, nLowResPoly, sizeof(uint16_t)));
-    onfs_check(safe_read(ifstream, nMedResPoly, sizeof(uint16_t)));
-    onfs_check(safe_read(ifstream, nHighResPoly, sizeof(uint16_t)));
-    onfs_check(safe_read(ifstream, unknownPad, 3 * sizeof(uint16_t)));
+    {
+        // TRK stores two polygon groups per LOD, interleaved in
+        // low/medium/high order. These last three words are not padding.
+        // Keep normalized LOD totals for the shared geometry loader.
+        onfs_check(safe_read(ifstream, polygonGroups));
+        nLowResPoly = polygonGroups[0] + polygonGroups[1];
+        nMedResPoly = polygonGroups[2] + polygonGroups[3];
+        nHighResPoly = polygonGroups[4] + polygonGroups[5];
+    }
 
     // Sanity Checks
     if (blockSize != blockSizeDup) {

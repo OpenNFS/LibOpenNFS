@@ -187,17 +187,23 @@ namespace LibOpenNFS::Shared {
     }
 
     void FshTexture::ConvertIndexed4ToARGB32(std::vector<uint32_t> &output) const {
-        // For PSH 4-bit indexed, raw data is already unpacked to 1 byte per pixel
-        for (size_t i = 0; i < m_rawData.size() && i < output.size(); ++i) {
-            uint8_t const index = m_rawData[i] & 0x0F; // Ensure index is in valid range
-            output[i] = m_palette[index].ToARGB32();
-        }
+        size_t const rowBytes = ((static_cast<size_t>(m_width) + 3) / 4) * 2;
+        if (m_rawData.size() < rowBytes * m_height)
+            throw std::runtime_error("Truncated 4-bit texture");
+        for (size_t y = 0; y < m_height; ++y)
+            for (size_t x = 0; x < m_width; ++x) {
+                auto const packed = m_rawData[y * rowBytes + x / 2];
+                unsigned const index = (packed >> ((x & 1) * 4)) & 15;
+                output[y * m_width + x] = m_palette[index].ToARGB32();
+            }
     }
 
     void FshTexture::ConvertIndexed8ToARGB32(std::vector<uint32_t> &output) const {
-        for (size_t i = 0; i < m_rawData.size(); ++i) {
-            output[i] = m_palette[m_rawData[i]].ToARGB32();
-        }
+        size_t const rowBytes = m_format == PixelFormat::Indexed8BitPSH ? ((size_t(m_width)+1)/2)*2 : m_width;
+        if (m_rawData.size() < rowBytes*m_height) throw std::runtime_error("Truncated 8-bit texture");
+        for (size_t y=0; y<m_height; ++y)
+            for (size_t x=0; x<m_width; ++x)
+                output[y*m_width+x] = m_palette[m_rawData[y*rowBytes+x]].ToARGB32();
     }
 
     void FshTexture::ConvertARGB32(std::vector<uint32_t> &output) const {

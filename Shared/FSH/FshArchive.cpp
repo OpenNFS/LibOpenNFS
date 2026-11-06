@@ -215,7 +215,7 @@ namespace LibOpenNFS::Shared {
 
     bool FshArchive::IsBitmapCode(uint8_t const code) {
         return code == 0x78 || code == 0x7B || code == 0x7D || code == 0x7E || code == 0x7F || code == 0x6D || code == 0x60 ||
-               code == 0x61 || code == 0x40 || code == 0x41;
+               code == 0x61 || code == 0x40 || code == 0x41 || code == 0x79;
     }
 
     bool FshArchive::IsPaletteCode(uint8_t const code) {
@@ -287,14 +287,22 @@ namespace LibOpenNFS::Shared {
 
         auto const format = static_cast<PixelFormat>(code);
         FshTexture texture(name, header->width, header->height, format);
+        // PSH VRAM placement packs a quarter-turn flag into X. NFS3 PS1
+        // 800c48d0 selects (u,v) -> (v,1-u) when constructing the GPU UVs.
+        texture.SetStorageRotated(std::memcmp(m_fshData.data(), "SHPP", 4) == 0 && (header->misc[2] & 0x4000));
 
         // Calculate pixel data size
         size_t dataSize = 0;
         switch (format) {
         case PixelFormat::Indexed4Bit:
+            // PS1 uploads rows as 16-bit words: four indexed pixels per word.
+            dataSize = ((static_cast<size_t>(header->width) + 3) / 4) * 2 * header->height;
+            break;
         case PixelFormat::Indexed8Bit:
-        case PixelFormat::Indexed8BitPSH:
             dataSize = static_cast<size_t>(header->width) * header->height;
+            break;
+        case PixelFormat::Indexed8BitPSH:
+            dataSize = ((static_cast<size_t>(header->width) + 1) / 2) * 2 * header->height;
             break;
         case PixelFormat::ARGB32:
             dataSize = static_cast<size_t>(header->width) * header->height * 4;
@@ -303,6 +311,7 @@ namespace LibOpenNFS::Shared {
             dataSize = static_cast<size_t>(header->width) * header->height * 3;
             break;
         case PixelFormat::ARGB16_1555:
+        case PixelFormat::ABGR16_1555:
         case PixelFormat::RGB16_565:
         case PixelFormat::ARGB16_4444:
             dataSize = static_cast<size_t>(header->width) * header->height * 2;
@@ -343,6 +352,7 @@ namespace LibOpenNFS::Shared {
         // Parse attachments (local palette, alpha, etc.)
         size_t attachOffset = offset;
         auto const *attachHeader = header;
+        bool hasLocalPalette = false;
 
         while (attachHeader->GetNextOffset() > 0) {
             auto const step=static_cast<size_t>(attachHeader->GetNextOffset());
@@ -367,11 +377,12 @@ namespace LibOpenNFS::Shared {
             // Check for local palette
             if (end-attachOffset>=16 && IsPaletteCode(attachCode) && texture.HasPalette()) {
                 ParsePalette(attachOffset, texture.GetPalette());
+                hasLocalPalette = true;
             }
         }
 
         // Apply global palette if no local palette and format requires it
-        if (texture.HasPalette() && m_hasGlobalPalette) {
+        if (texture.HasPalette() && !hasLocalPalette && m_hasGlobalPalette) {
             texture.GetPalette() = m_globalPalette;
         }
 

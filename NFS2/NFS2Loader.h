@@ -1,6 +1,7 @@
 #pragma once
 
 #include "COL/ColFile.h"
+#include "Units.h"
 #include "Entities/Car.h"
 #include "Entities/Track.h"
 #include "Entities/TrackBlock.h"
@@ -9,16 +10,15 @@
 #include "TRK/TrkFile.h"
 
 namespace LibOpenNFS::NFS2 {
-    constexpr glm::vec3 TRACK_SCALE_FACTOR(-0.00001, 0.00001, 0.00001f);
-    constexpr glm::vec3 CAR_SCALE_FACTOR(0.004, 0.004, 0.004);
-
     template <typename Platform> class Loader {
       public:
+        static bool IsDriveableCar(std::string const &carBasePath);
         static Car LoadCar(std::string const &carBasePath, std::string const &carOutPath, NFSVersion nfsVersion);
         static Track LoadTrack(NFSVersion nfsVersion, std::string const &trackBasePath);
 
       private:
-        static Car::MetaData _ParseGEOModels(GeoFile<Platform> const &geoFile);
+        static Car::MetaData _ParseGEOModels(GeoFile<Platform> const &geoFile,
+            std::map<std::string, uint32_t> const &textureIds, std::map<uint32_t, TrackTextureAsset> &textures);
         static std::map<uint32_t, TrackTextureAsset> _ParseTextures(Track const &track);
         static std::vector<LibOpenNFS::TrackBlock> _ParseTRKModels(TrkFile<Platform> const &trkFile, ColFile<Platform> &colFile,
                                                                    Track const &track);

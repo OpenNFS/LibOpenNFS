@@ -26,6 +26,7 @@ set(LIBOPENNFS_SOURCES
         Entities/TrackTextureAsset.cpp
         Entities/TrackVRoad.cpp
         NFS2/NFS2Loader.cpp
+        Shared/TrackNames.cpp
         NFS2/COL/ColFile.cpp
         NFS2/GEO/GeoFile.cpp
         NFS2/GEO/GeoBlock.cpp

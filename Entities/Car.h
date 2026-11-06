@@ -8,6 +8,8 @@
 #include <memory>
 
 #include "CarGeometry.h"
+#include "TrackTextureAsset.h"
+#include <map>
 #include "Common/NFSVersion.h"
 
 namespace LibOpenNFS {
@@ -200,6 +202,7 @@ namespace LibOpenNFS {
         std::string id;
         NFSVersion tag;
         MetaData metadata;
+        std::map<uint32_t, TrackTextureAsset> textures;
         PhysicsData physicsData;
         bool isMultitextured{false};
     };

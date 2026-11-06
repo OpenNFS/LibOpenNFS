@@ -30,7 +30,7 @@ namespace LibOpenNFS {
             uint32_t extraBlockTblOffset;
             uint16_t nStickToNextVerts, nLowResVert, nMedResVert, nHighResVert;
             uint16_t nLowResPoly, nMedResPoly, nHighResPoly;
-            uint16_t unknownPad[3];
+            std::array<uint16_t, 6> polygonGroups{}; // Two groups per low/medium/high LOD.
             std::vector<typename Platform::VERT> vertexTable;
             std::vector<typename Platform::POLYGONDATA> polygonTable;
             std::vector<uint32_t> extraBlockOffsets;
