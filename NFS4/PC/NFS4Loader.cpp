@@ -141,6 +141,16 @@ namespace LibOpenNFS::NFS4 {
             static_cast<int>(frdFile.vroadBlocks.size())));
         track.cameraAnimation = canFile.animPoints;
         track.cameraAnimationTicksPerFrame = canFile.ticksPerFrame;
+        // 00441af5..00441b24 selects slot 1 for forward-race finishes.
+        Shared::CanFile finishCamera;
+        auto const finishPath = trackBasePath + "/tr01.can";
+        if (Shared::CanFile::Load(finishPath, finishCamera)) {
+            for (auto &point : finishCamera.animPoints)
+                for (unsigned axis = 0; axis < 3; ++axis)
+                    point.pt[axis] = static_cast<int>(std::nearbyint(static_cast<float>(point.pt[axis]) * CameraPositionScale));
+            track.finishCameraAnimation = std::move(finishCamera.animPoints);
+            track.finishCameraAnimationTicksPerFrame = finishCamera.ticksPerFrame;
+        } else LogWarning("Race finish camera unavailable: %s", finishPath.c_str());
         track.trackTextureAssets = _ParseTextures(track);
         std::tie(track.trackBlocks, track.globalObjects) = _ParseFRDModels(frdFile, track);
         track.virtualRoad = _ParseVirtualRoad(frdFile);

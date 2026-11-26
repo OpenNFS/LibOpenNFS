@@ -32,6 +32,8 @@ namespace LibOpenNFS {
         uint32_t nBlocks{0};
         std::vector<Shared::CameraAnimPoint> cameraAnimation;
         uint16_t cameraAnimationTicksPerFrame{6};
+        std::vector<Shared::CameraAnimPoint> finishCameraAnimation;
+        uint16_t finishCameraAnimationTicksPerFrame{6};
         std::map<uint32_t, TrackTextureAsset> trackTextureAssets;
 
         std::vector<std::array<std::int16_t, 300>> soundNeighbourhoods;

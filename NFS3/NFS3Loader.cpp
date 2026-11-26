@@ -109,6 +109,13 @@ namespace LibOpenNFS::NFS3 {
         track.nBlocks = frdFile.nBlocks;
         track.cameraAnimation = canFile.animPoints;
         track.cameraAnimationTicksPerFrame = canFile.ticksPerFrame;
+        // 00426680 selects slot 1 when a forward-race participant finishes.
+        Shared::CanFile finishCamera;
+        auto const finishPath = trackBasePath + "/" + trackNameStripped + "01.can";
+        if (Shared::CanFile::Load(finishPath, finishCamera)) {
+            track.finishCameraAnimation = std::move(finishCamera.animPoints);
+            track.finishCameraAnimationTicksPerFrame = finishCamera.ticksPerFrame;
+        } else LogWarning("Race finish camera unavailable: %s", finishPath.c_str());
         track.trackTextureAssets = _ParseTextures(frdFile, track);
         track.trackBlocks = _ParseFRDModels(frdFile, track);
         track.globalObjects = _ParseCOLModels(colFile, track, frdFile.textureBlocks);
