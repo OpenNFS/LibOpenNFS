@@ -2,11 +2,13 @@
 
 #include <cstdint>
 #include <glm/glm.hpp>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "CarGeometry.h"
 #include "Common/NFSVersion.h"
+#include "TrackTextureAsset.h"
 
 namespace LibOpenNFS {
     class Car {
@@ -26,6 +28,8 @@ namespace LibOpenNFS {
             std::string colourName;
             glm::vec4 colour;
             glm::vec4 colourSecondary;
+            // NFS2: shade of the texture's green paint ramp (green - 0x80) that shows the paint colour exactly (CARHSVT "mid"), 0 if unset
+            uint8_t paintMid{0};
             Colour(std::string const &colourName, glm::vec4 const colour, glm::vec4 const colourSecondary = {0.0, 0.0, 0.0, 0.0}) {
                 this->colourName = colourName;
                 this->colour = colour;
@@ -40,6 +44,10 @@ namespace LibOpenNFS {
             std::vector<Dummy> dummies;
             std::vector<Colour> colours;
             std::vector<CarGeometry> meshes;
+            // Textures with pixel data, keyed by the meshes' texture indices (NFS2 cars)
+            std::map<uint32_t, TrackTextureAsset> textures;
+            // NFS2: the game's car type (index of the model name in the exe), -1 if unknown
+            int32_t nfs2Model{-1};
         };
 
         class PhysicsData {
