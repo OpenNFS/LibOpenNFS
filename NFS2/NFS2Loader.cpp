@@ -2,10 +2,270 @@
 
 #include "Common/Logging.h"
 #include "Common/TextureUtils.h"
+#include "Shared/VIV/VivArchive.h"
 
+#include <algorithm>
 #include <array>
+#include <fstream>
+#include <set>
 
 namespace LibOpenNFS::NFS2 {
+    namespace {
+        // A car's QFS textures with pixel data, keyed by the texture IDs the GEO polygons are remapped to (their 4 character names)
+        std::map<uint32_t, TrackTextureAsset> ParseCarTextures(std::string const &qfsPath, std::map<std::string, uint32_t> &textureIds) {
+            Shared::FshArchive archive;
+            if (!archive.Load(qfsPath)) {
+                LogWarning("Failed to load car texture archive: %s - %s", qfsPath.c_str(), archive.LastError().c_str());
+                return {};
+            }
+
+            std::map<uint32_t, TrackTextureAsset> textures;
+            size_t max_width{0}, max_height{0};
+            uint32_t texId{0};
+            for (auto const &tex : archive.Textures()) {
+                max_width = tex.Width() > max_width ? tex.Width() : max_width;
+                max_height = tex.Height() > max_height ? tex.Height() : max_height;
+
+                std::vector<uint8_t> pixels = tex.ToRGBA();
+                // Palette index 255 is the colour key of 8-bit car textures (TailsLab EacPalette "last_color_transparent")
+                if (tex.Format() == Shared::PixelFormat::Indexed8Bit) {
+                    auto const &indices = tex.RawData();
+                    for (size_t i = 0; i < indices.size() && i * 4 + 3 < pixels.size(); ++i) {
+                        if (indices[i] == 0xFF) {
+                            pixels[i * 4 + 3] = 0;
+                        }
+                    }
+                }
+                textureIds[tex.Name()] = texId;
+                textures[texId] = TrackTextureAsset(texId, tex.Width(), tex.Height(), std::move(pixels));
+                texId++;
+            }
+
+            // Textures are packed into an array of the largest texture's size, scale UVs down to each one's area
+            for (auto &[id, textureAsset] : textures) {
+                textureAsset.maxU = (static_cast<float>(textureAsset.width) / static_cast<float>(max_width)) - 0.005f;
+                textureAsset.maxV = (static_cast<float>(textureAsset.height) / static_cast<float>(max_height)) - 0.005f;
+            }
+
+            return textures;
+        }
+
+        // nfs2sen Color_HsvToRgb 0x446608 (nfs-web nfs2HsvToRgb): h 0..255, s and v 0..256 -> r, g, b 0..256, the exe's integer maths
+        glm::ivec3 HsvToRgb(int32_t const h, int32_t const s, int32_t const v) {
+            if (v < 1) {
+                return {0, 0, 0};
+            }
+            if (s < 1) {
+                return glm::clamp(glm::ivec3(v), 0, 0x100);
+            }
+            // The exe's rounding fixed point multiply, for non-negative operands
+            auto const fixmul = [](int64_t const a, int64_t const b) { return static_cast<int32_t>((a * b + 0x8000) >> 16); };
+            int32_t const sector = (h * 6) >> 8;
+            int32_t const f = (h * 6 - sector * 256) << 8;
+            int32_t const p = ((0x100 - s) * v) >> 8;
+            int32_t const q = ((0x100 - fixmul(s, f)) * v) >> 8;
+            int32_t const t = ((0x100 - fixmul(s, 0x10000 - f)) * v) >> 8;
+            std::array<glm::ivec3, 6> const sectors{{{v, t, p}, {q, v, p}, {p, v, t}, {p, q, v}, {t, p, v}, {v, p, q}}};
+            return glm::clamp(sectors[sector % 6], 0, 0x100);
+        }
+
+        // CARMODEL/PC/CARHSVT.SJH: the race car paints, int32 h, s, v and mid each (nfs2sen g_car_hsvt 0x4c5820 entries 0..23)
+        std::vector<Car::Colour> ParseCarPaints(std::filesystem::path const &hsvtPath) {
+            std::ifstream hsvt(hsvtPath, std::ios::binary);
+            if (!hsvt.is_open()) {
+                LogWarning("No car paint table at %s, cars will be painted randomly", hsvtPath.string().c_str());
+                return {};
+            }
+
+            std::vector<Car::Colour> paints;
+            std::array<int32_t, 4> entry{};
+            while (hsvt.read(reinterpret_cast<char *>(entry.data()), sizeof(entry))) {
+                auto const &[h, s, v, mid] = entry;
+                glm::ivec3 const rgb{HsvToRgb(h, s, v)};
+                Car::Colour paint("HSVT " + std::to_string(paints.size()), glm::vec4(glm::min(glm::vec3(rgb), 255.f) / 255.f, 1.f));
+                paint.paintMid = static_cast<uint8_t>(glm::clamp(mid, 1, 0xFF));
+                paints.push_back(paint);
+            }
+            return paints;
+        }
+
+        // nfs2sen g_model_names 0x4c5fe0: index = the game's car type, below kRaceCarModels the race cars (nfs-web NFS2_MODEL_NAMES)
+        constexpr std::array<std::string_view, 44> kModelNames{
+            "MCF1", "FF50", "F355", "GT90", "IDGO", "MACH", "JAGR", "LGT1", "ESPR", "NAZC", "CALA", "ISDE", "CHEV", "DAYT", "FUTR",
+            "CITR", "OPP",  "TRAF", "CITR", "COMC", "SBUS", "SEMI", "VANA", "QUAT", "VOLW", "YJ",   "MERC", "VWFB", "MIAT", "BUG",
+            "LAND", "ARMY", "BMW5", "SNOW", "MONO", "LIMO", "MIAT", "SBUS", "SBUS", "SBUS", "CRAT", "CART", "OUTH", "TREX"};
+        constexpr int32_t kRaceCarModels{0xF};
+
+        int32_t ModelOfName(std::string name) {
+            std::ranges::transform(name, name.begin(), ::toupper);
+            auto const it = std::ranges::find(kModelNames, name);
+            return it == kModelNames.end() ? -1 : static_cast<int32_t>(std::distance(kModelNames.begin(), it));
+        }
+
+        // R3DCar_LayoutOfModel 0x45b7f8: the car type's row of the part layout table
+        size_t LayoutOfModel(int32_t const model) {
+            switch (model) {
+            case 1:
+            case 9:
+            case 0xD:
+                return 4;
+            case 4:
+                return 1;
+            case 5:
+                return 2;
+            case 0xB:
+            case 0xE:
+                return 5;
+            case 0xC:
+                return 3;
+            default:
+                return 0;
+            }
+        }
+
+        // nfs2sea g_car_part_layouts 0x4d8650 byte 0 per part: the 3Dfx reflection, 0 none, 1 or 2 (nfs-web NFS2_CAR_PART_LAYOUTS)
+        constexpr std::array<std::array<uint8_t, 26>, 6> kPartReflections{{
+            {1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0},
+            {0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0},
+            {0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0},
+            {0, 2, 0, 2, 2, 2, 2, 2, 2, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 0},
+            {2, 2, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0},
+            {2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 0, 0, 0},
+        }};
+
+        uint8_t PartReflection(int32_t const model, uint32_t const partIdx) {
+            if (model < 0 || model >= kRaceCarModels || partIdx >= kPartReflections[0].size()) {
+                return 0;
+            }
+            return kPartReflections[LayoutOfModel(model)][partIdx];
+        }
+
+        // The vertices nfs2sea's normals take of a polygon: 4 with flag bit 1 (UV flip), else 3 (TailsLab _geo_normal_corners)
+        size_t NormalCorners(uint32_t const texMapType) {
+            return (texMapType & 0x2) ? 4 : 3;
+        }
+
+        // nfs2sea Math_TriangleNormal 0x46f490 / Math_QuadNormal 0x46f430 on the raw 8.8 vertices, negated with flag bit 2
+        // (TailsLab geo_polygon_normal)
+        glm::vec3 GeoPolygonNormal(std::vector<glm::i16vec3> const &vertices, PC::POLY_3D const &polygon) {
+            size_t const nCorners{NormalCorners(polygon.texMapType)};
+            for (size_t i = 0; i < nCorners; ++i) {
+                if (polygon.vertex[i] >= vertices.size()) {
+                    return glm::vec3(0.f);
+                }
+            }
+            auto const safeNormalize = [](glm::vec3 const v) { return glm::length(v) > 0.f ? glm::normalize(v) : glm::vec3(0.f); };
+            glm::vec3 const a{vertices[polygon.vertex[0]]}, b{vertices[polygon.vertex[1]]}, c{vertices[polygon.vertex[2]]};
+            glm::vec3 normal{safeNormalize(glm::cross(b - a, c - a))};
+            if (nCorners == 4) {
+                glm::vec3 const d{vertices[polygon.vertex[3]]};
+                normal = safeNormalize(normal + safeNormalize(glm::cross(c - a, d - a)));
+            }
+            return (polygon.texMapType & 0x4) ? -normal : normal;
+        }
+
+        // nfs2sea R3DCar_ComputeVoodooNormals 0x46ed80 (TailsLab geo_vertex_normals): the vertex normals of each part for the 3Dfx
+        // reflections, none for parts with 126 or more vertices or 66 or more polygons. A vertex's normal is the sum of the normals
+        // of the first 8 polygons of its part using it, plus, for parts 0..19 but 2, 9 and 10, those of the polygons of the other
+        // parts 0..19 (but 0, 2, 9, 10, 11) with a corner within 12/256 m of it on every axis, normalized, x zeroed for a vertex at
+        // x = 0. (0, 0, 0) for a vertex of no polygon
+        std::vector<std::vector<glm::vec3>> GeoVertexNormals(GeoFile<PC> const &geoFile) {
+            constexpr size_t kMaxVertices{0x7E}, kMaxPolygons{0x42}, kListedVertices{0x7D}, kMaxVertexPolygons{8};
+            constexpr int32_t kTouchDistance{12};
+            constexpr size_t kNeighbourParts{20};
+            constexpr std::array<size_t, 3> kPartsWithoutNeighbours{2, 9, 10};
+            constexpr std::array<size_t, 5> kPartsNotNeighbours{0, 2, 9, 10, 11};
+
+            auto const &parts = geoFile.blocks;
+            std::vector<std::vector<glm::vec3>> polygonNormals;
+            for (auto const &part : parts) {
+                auto &normals = polygonNormals.emplace_back();
+                for (auto const &polygon : part.polygons) {
+                    normals.push_back(GeoPolygonNormal(part.vertices, polygon));
+                }
+            }
+            std::vector<size_t> candidates;
+            for (size_t q = 0; q < std::min(kNeighbourParts, parts.size()); ++q) {
+                if (!parts[q].polygons.empty() && std::ranges::find(kPartsNotNeighbours, q) == kPartsNotNeighbours.end()) {
+                    candidates.push_back(q);
+                }
+            }
+            auto const touch = [](glm::i16vec3 const a, glm::i16vec3 const b) {
+                return glm::all(glm::lessThanEqual(glm::abs(glm::ivec3(a) - glm::ivec3(b)), glm::ivec3(kTouchDistance)));
+            };
+
+            std::vector<std::vector<glm::vec3>> result;
+            for (size_t p = 0; p < parts.size(); ++p) {
+                auto const &part = parts[p];
+                auto &normals = result.emplace_back();
+                if (part.polygons.empty() || part.vertices.size() >= kMaxVertices || part.polygons.size() >= kMaxPolygons) {
+                    continue;
+                }
+                std::vector<std::vector<size_t>> listed(part.vertices.size());
+                for (size_t i = 0; i < part.polygons.size(); ++i) {
+                    for (size_t corner = 0; corner < NormalCorners(part.polygons[i].texMapType); ++corner) {
+                        size_t const v{part.polygons[i].vertex[corner]};
+                        if (v < std::min(kListedVertices, listed.size()) && listed[v].size() < kMaxVertexPolygons) {
+                            listed[v].push_back(i);
+                        }
+                    }
+                }
+                bool const hasNeighbours{p < kNeighbourParts &&
+                                         std::ranges::find(kPartsWithoutNeighbours, p) == kPartsWithoutNeighbours.end()};
+                for (size_t v = 0; v < listed.size(); ++v) {
+                    if (listed[v].empty()) {
+                        normals.emplace_back(0.f);
+                        continue;
+                    }
+                    glm::vec3 total{0.f};
+                    for (size_t const i : listed[v]) {
+                        total += polygonNormals[p][i];
+                    }
+                    for (size_t const q : hasNeighbours ? candidates : std::vector<size_t>{}) {
+                        if (q == p) {
+                            continue;
+                        }
+                        for (size_t j = 0; j < parts[q].polygons.size(); ++j) {
+                            auto const &polygon = parts[q].polygons[j];
+                            for (size_t corner = 0; corner < NormalCorners(polygon.texMapType); ++corner) {
+                                if (polygon.vertex[corner] < parts[q].vertices.size() &&
+                                    touch(part.vertices[v], parts[q].vertices[polygon.vertex[corner]])) {
+                                    total += polygonNormals[q][j];
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    glm::vec3 normal{glm::length(total) > 0.f ? glm::clamp(glm::normalize(total), -1.f, 1.f) : glm::vec3(0.f)};
+                    if (part.vertices[v].x == 0) {
+                        normal.x = 0.f;
+                    }
+                    normals.push_back(normal);
+                }
+            }
+            return result;
+        }
+
+        // NFS2 SE keeps the car GEOs in SIM/CARDATA/CARDATA.VIV, names in mixed case: extract the car's next to its textures
+        std::string ExtractSeCarGeo(std::filesystem::path const &vivPath, std::string const &carName, std::string const &carOutPath) {
+            Shared::VivArchive vivFile;
+            ASSERT(Shared::VivArchive::Load(vivPath.string(), vivFile), "Could not open VIV file: " << vivPath.string());
+            std::string wanted{carName + ".geo"};
+            std::ranges::transform(wanted, wanted.begin(), ::tolower);
+            for (auto const &file : vivFile.files) {
+                std::string name{file.filename};
+                std::string lowerName{name};
+                std::ranges::transform(lowerName, lowerName.begin(), ::tolower);
+                if (lowerName == wanted) {
+                    ASSERT(Shared::VivArchive::ExtractFile(carOutPath, vivFile, name), "Could not extract " << name << " from " << vivPath);
+                    return carOutPath + "/" + name;
+                }
+            }
+            ASSERT(false, "No " << wanted << " in " << vivPath.string());
+            return {};
+        }
+    } // namespace
+
     template <typename Platform>
     Car Loader<Platform>::LoadCar(std::string const &carBasePath, std::string const &carOutPath, NFSVersion nfsVersion) {
         std::filesystem::path p(carBasePath);
@@ -15,11 +275,9 @@ namespace LibOpenNFS::NFS2 {
         std::string pshPath = carBasePath + ".psh";
         std::string qfsPath = carBasePath + ".qfs";
 
-        // For every file in here that's a BMP, load the data into a Texture object. This lets us easily access textures
-        // by an ID.
-        // std::map<uint32_t, Texture> carTextures;
+        // Polygons reference textures by name, remap them to IDs of the texture array
         std::map<std::string, uint32_t> remappedTextureIds;
-        uint32_t remappedTextureID = 0;
+        std::map<uint32_t, TrackTextureAsset> carTextures;
 
         switch (nfsVersion) {
         case NFSVersion::NFS_3_PS1:
@@ -31,15 +289,31 @@ namespace LibOpenNFS::NFS2 {
         case NFSVersion::NFS_2:
         case NFSVersion::NFS_2_SE:
             TextureUtils::ExtractQFS(qfsPath, carOutPath);
+            carTextures = ParseCarTextures(qfsPath, remappedTextureIds);
             break;
         default:
             ASSERT(false, "Poop");
         }
 
+        if (nfsVersion == NFSVersion::NFS_2_SE) {
+            geoPath = ExtractSeCarGeo(p.parent_path().parent_path().parent_path() / "sim/cardata/cardata.viv", carName, carOutPath);
+        }
+
         GeoFile<Platform> geoFile;
         ASSERT(GeoFile<Platform>::Load(geoPath, geoFile), "Could not load GEO file: " << geoPath);
 
-        Car::MetaData const carData = _ParseGEOModels(geoFile);
+        Car::MetaData carData = _ParseGEOModels(geoFile, remappedTextureIds, carTextures);
+        carData.textures = std::move(carTextures);
+        carData.nfs2Model = ModelOfName(carName);
+        if (nfsVersion == NFSVersion::NFS_2 || nfsVersion == NFSVersion::NFS_2_SE) {
+            carData.colours = ParseCarPaints(p.parent_path() / "carhsvt.sjh");
+        }
+        // The 3Dfx reflections are drawn by the 3Dfx build of NFS2 SE only (nfs2sea.exe), on race cars
+        if (nfsVersion == NFSVersion::NFS_2_SE && std::is_same_v<Platform, PC>) {
+            for (size_t partIdx = 0; partIdx < carData.meshes.size(); ++partIdx) {
+                carData.meshes[partIdx].reflection = PartReflection(carData.nfs2Model, partIdx);
+            }
+        }
         return Car(carData, nfsVersion, carName, true);
     }
 
@@ -115,8 +389,12 @@ namespace LibOpenNFS::NFS2 {
         return track;
     }
 
-    template <> Car::MetaData Loader<PC>::_ParseGEOModels(GeoFile<PC> const &geoFile) {
+    template <>
+    Car::MetaData Loader<PC>::_ParseGEOModels(GeoFile<PC> const &geoFile, std::map<std::string, uint32_t> const &textureIds,
+                                              std::map<uint32_t, TrackTextureAsset> const &textures) {
         Car::MetaData carMetadata;
+        std::set<std::string> missingTextures;
+        std::vector<std::vector<glm::vec3>> const vertexReflectionNormals{GeoVertexNormals(geoFile)};
 
         for (auto &geoBlock : geoFile.blocks) {
             std::vector<uint32_t> indices;
@@ -124,57 +402,70 @@ namespace LibOpenNFS::NFS2 {
             std::vector<glm::vec3> norms;
             std::vector<glm::vec2> uvs;
             std::vector<uint32_t> texture_indices;
+            std::vector<glm::vec3> reflectionNormals;
+            auto const &partReflectionNormals = vertexReflectionNormals.at(geoBlock.partIdx);
 
             for (auto vertex : geoBlock.vertices) {
                 verts.emplace_back(glm::vec3(vertex) * CAR_SCALE_FACTOR);
             }
 
             for (auto const &[texMapType, vertex, texName] : geoBlock.polygons) {
-                std::string textureName(texName, texName + 4);
-                indices.emplace_back(vertex[0]);
-                indices.emplace_back(vertex[1]);
-                indices.emplace_back(vertex[2]);
-                indices.emplace_back(vertex[0]);
-                indices.emplace_back(vertex[2]);
-                indices.emplace_back(vertex[3]);
+                // Polygon flags (TailsLab GeoPolygon "mapping"): bit 0 triangle, bit 1 UV flip, bit 2 reversed vertex order (flipped
+                // normal), bit 3 colour keyed, bit 4 double sided, bits 5-7 texture animation frames
+                bool const isTriangle{(texMapType & 0x1) != 0};
+                bool const uvFlip{(texMapType & 0x2) != 0};
 
-                uvs.emplace_back(0.0f, 0.0f);
-                uvs.emplace_back(1.0f, 0.0f);
-                uvs.emplace_back(1.0f, 1.0f);
-                uvs.emplace_back(0.0f, 0.0f);
-                uvs.emplace_back(1.0f, 1.0f);
-                uvs.emplace_back(0.0f, 1.0f);
+                std::string const textureName(texName, texName + 4);
+                uint32_t textureId{0};
+                glm::vec2 maxUV{1.f, 1.f};
+                if (auto const textureIt = textureIds.find(textureName); textureIt != textureIds.end()) {
+                    textureId = textureIt->second;
+                    TrackTextureAsset const &texture = textures.at(textureId);
+                    maxUV = {texture.maxU, texture.maxV};
+                } else if (!textures.empty() && missingTextures.insert(textureName).second) {
+                    LogWarning("Car texture %s is missing from the QFS", textureName.c_str());
+                }
 
-                glm::vec3 normal = Utils::CalculateQuadNormal(verts[vertex[0]], verts[vertex[1]], verts[vertex[2]], verts[vertex[3]]);
+                // Texture coordinates are hardcoded in game per corner, picked by the UV flip flag (TailsLab GeoPolygon)
+                std::array<glm::vec2, 4> const cornerUVs{isTriangle
+                                                             ? (uvFlip ? std::array<glm::vec2, 4>{{{0, 0}, {1, 0}, {1, 1}, {1, 1}}}
+                                                                       : std::array<glm::vec2, 4>{{{0, 1}, {1, 1}, {1, 0}, {1, 0}}})
+                                                             : (uvFlip ? std::array<glm::vec2, 4>{{{0, 1}, {1, 1}, {1, 0}, {0, 0}}}
+                                                                       : std::array<glm::vec2, 4>{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}})};
+
+                glm::vec3 normal = isTriangle
+                                       ? glm::normalize(Utils::CalculateNormal(verts[vertex[0]], verts[vertex[1]], verts[vertex[2]]))
+                                       : Utils::CalculateQuadNormal(verts[vertex[0]], verts[vertex[1]], verts[vertex[2]], verts[vertex[3]]);
                 // Use the R/L flag to flip normals
                 if (texMapType & 0x4) {
                     normal = -normal;
                 }
 
-                norms.emplace_back(normal);
-                norms.emplace_back(normal);
-                norms.emplace_back(normal);
-                norms.emplace_back(normal);
-                norms.emplace_back(normal);
-                norms.emplace_back(normal);
-
-                // Texture gl_texture = car_textures[remapped_texture_ids[textureName]];
-                texture_indices.emplace_back(0); // remapped_texture_ids[textureName]);
-                texture_indices.emplace_back(0); // remapped_texture_ids[textureName]);
-                texture_indices.emplace_back(0); // remapped_texture_ids[textureName]);
-                texture_indices.emplace_back(0); // remapped_texture_ids[textureName]);
-                texture_indices.emplace_back(0); // remapped_texture_ids[textureName]);
-                texture_indices.emplace_back(0); // remapped_texture_ids[textureName]);
+                // A triangle doesn't use its 4th vertex
+                static constexpr std::array<uint8_t, 6> quadCorners{0, 1, 2, 0, 2, 3};
+                size_t const nCorners{isTriangle ? 3u : quadCorners.size()};
+                for (size_t cornerIdx = 0; cornerIdx < nCorners; ++cornerIdx) {
+                    uint8_t const corner{quadCorners[cornerIdx]};
+                    indices.emplace_back(vertex[corner]);
+                    uvs.emplace_back(cornerUVs[corner] * maxUV);
+                    norms.emplace_back(normal);
+                    texture_indices.emplace_back(textureId);
+                    reflectionNormals.emplace_back(vertex[corner] < partReflectionNormals.size() ? partReflectionNormals[vertex[corner]]
+                                                                                                 : glm::vec3(0.f));
+                }
             }
             auto center = glm::vec3(glm::vec3(geoBlock.header.position) / 256.f * CAR_SCALE_FACTOR);
             carMetadata.meshes.emplace_back(std::string(PC::PART_NAMES[geoBlock.partIdx]), verts, uvs, texture_indices, norms, indices,
                                             center);
+            carMetadata.meshes.back().m_reflection_normals = std::move(reflectionNormals);
         }
 
         return carMetadata;
     }
 
-    template <> Car::MetaData Loader<PS1>::_ParseGEOModels(GeoFile<PS1> const &geoFile) {
+    template <>
+    Car::MetaData Loader<PS1>::_ParseGEOModels(GeoFile<PS1> const &geoFile, std::map<std::string, uint32_t> const &textureIds,
+                                               std::map<uint32_t, TrackTextureAsset> const &textures) {
         Car::MetaData carMetadata;
 
         for (auto &geoBlock : geoFile.blocks) {

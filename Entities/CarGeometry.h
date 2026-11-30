@@ -43,5 +43,9 @@ namespace LibOpenNFS {
         std::vector<unsigned int> m_texture_indices;
         // NFS4 Car
         std::vector<uint32_t> m_polygon_flags;
+        // NFS2 SE 3Dfx reflections: per vertex normal the reflection is computed from ((0, 0, 0): none), and the part's reflection
+        // rule (0 none, 1 or 2: the two texture coordinate rules of nfs2sea.exe)
+        std::vector<glm::vec3> m_reflection_normals;
+        uint8_t reflection{0};
     };
 } // namespace LibOpenNFS

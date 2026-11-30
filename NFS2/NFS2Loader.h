@@ -18,7 +18,8 @@ namespace LibOpenNFS::NFS2 {
         static Track LoadTrack(NFSVersion nfsVersion, std::string const &trackBasePath);
 
       private:
-        static Car::MetaData _ParseGEOModels(GeoFile<Platform> const &geoFile);
+        static Car::MetaData _ParseGEOModels(GeoFile<Platform> const &geoFile, std::map<std::string, uint32_t> const &textureIds,
+                                             std::map<uint32_t, TrackTextureAsset> const &textures);
         static std::map<uint32_t, TrackTextureAsset> _ParseTextures(Track const &track);
         static std::vector<LibOpenNFS::TrackBlock> _ParseTRKModels(TrkFile<Platform> const &trkFile, ColFile<Platform> &colFile,
                                                                    Track const &track);
