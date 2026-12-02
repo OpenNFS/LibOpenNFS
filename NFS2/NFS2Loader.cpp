@@ -4,7 +4,9 @@
 #include "CarMaterials.h"
 #include "PerformanceData.h"
 #include "TextureMapping.h"
+#include "TextureTransparency.h"
 #include "TrackAnimation.h"
+#include "TrackObjects.h"
 #include "TrackSky.h"
 
 #include "Common/Logging.h"
@@ -54,6 +56,13 @@ namespace LibOpenNFS::NFS2 {
             throw std::runtime_error("Could not load GEO file: " + geoPath);
 
         Car::MetaData carData = _ParseGEOModels(geoFile, textureIds, textures);
+        if (nfsVersion == NFSVersion::NFS_3_PS1) {
+            // These meshes use painted wheel wells instead of geometric holes.
+            // Keep the original vertices, but allow rims through the shallow
+            // overlapping body panels when using a depth-buffered renderer.
+            constexpr float WheelOverlayDepthMetres = .08f;
+            carData.wheelDepthBiasMetres = WheelOverlayDepthMetres;
+        }
         carData.name = carName;
         carData.paintAlphaCodes = {PrimaryPaintAlpha, SecondaryPaintAlpha, -1, -1};
         carData.colours = {{"Red", {1.f, .08f, .04f, 1}},     {"Blue", {.08f, .25f, 1.f, 1}},   {"Yellow", {1.f, .85f, .08f, 1}},
@@ -313,18 +322,7 @@ namespace LibOpenNFS::NFS2 {
             max_height = tex.Height() > max_height ? tex.Height() : max_height;
 
             auto pixels = tex.ToRGBA();
-            // PC track textures use a colour key. Direct archive decoding must
-            // preserve the transparency previously supplied by the BMP loader.
-            if (track.nfsVersion == NFSVersion::NFS_2 || track.nfsVersion == NFSVersion::NFS_2_SE) {
-                constexpr uint8_t standardTransparencyGreen = 0;
-                constexpr uint8_t specialEditionTransparencyGreen = 248;
-                uint8_t const keyGreen = track.nfsVersion == NFSVersion::NFS_2_SE
-                                             ? specialEditionTransparencyGreen : standardTransparencyGreen;
-                for (size_t pixel = 0; pixel < pixels.size(); pixel += 4) {
-                    if (pixels[pixel] == 0 && pixels[pixel + 1] == keyGreen && pixels[pixel + 2] == 0)
-                        pixels[pixel + 3] = 0;
-                }
-            }
+            ApplyTrackColourKey(pixels, track.nfsVersion);
             textureAssetMap[texId] = TrackTextureAsset(texId, tex.Width(), tex.Height(), std::move(pixels));
             texId++;
         }
@@ -400,20 +398,31 @@ namespace LibOpenNFS::NFS2 {
 
                 // Pull out structures from trackblock if present
                 if (rawTrackBlock.IsBlockPresent(ExtraBlockID::STRUCTURE_BLOCK_ID)) {
-                    // Check whether there are enough struct references for how many strucutres there are for this
-                    // trackblock
-                    if (rawTrackBlock.GetExtraObjectBlock(ExtraBlockID::STRUCTURE_BLOCK_ID).nStructures != structureReferences.size()) {
-                        LogWarning("Trk block %d is missing %d structure locations!", (int)rawTrackBlock.serialNum,
-                                   rawTrackBlock.GetExtraObjectBlock(ExtraBlockID::STRUCTURE_BLOCK_ID).nStructures -
-                                       structureReferences.size());
-                    }
-
                     // Shorter reference to structures for trackblock
                     auto structures = rawTrackBlock.GetExtraObjectBlock(ExtraBlockID::STRUCTURE_BLOCK_ID).structures;
 
-                    // Structures
-                    for (uint32_t structureIdx = 0;
-                         structureIdx < rawTrackBlock.GetExtraObjectBlock(ExtraBlockID::STRUCTURE_BLOCK_ID).nStructures; ++structureIdx) {
+                    std::vector<TrackObject> collisionObjects;
+                    if (rawTrackBlock.IsBlockPresent(ExtraBlockID::TRACK_OBJECT_BLOCK_ID))
+                        collisionObjects = rawTrackBlock.GetExtraObjectBlock(ExtraBlockID::TRACK_OBJECT_BLOCK_ID).trackObjects;
+                    // Preserve every placement, including repeated instances of a mesh.
+                    // Unreferenced scenery retains its previous block-origin fallback.
+                    for (unsigned index = 0; index < structures.size(); ++index) {
+                        bool const placed = std::any_of(structureReferences.begin(), structureReferences.end(),
+                            [&](auto const &reference) { return reference.structureRef == index; });
+                        if (!placed) {
+                            StructureRefBlock fallback;
+                            fallback.recType = 1;
+                            fallback.structureRef = static_cast<uint8_t>(index);
+                            fallback.refCoordinates = trkFile.blockReferenceCoords[rawTrackBlock.serialNum];
+                            structureReferences.push_back(fallback);
+                        }
+                    }
+                    for (auto const &placement : structureReferences) {
+                        unsigned const structureIdx = placement.structureRef;
+                        if (structureIdx >= structures.size()) {
+                            LogWarning("Invalid structure %u in track block %u", structureIdx, rawTrackBlock.serialNum);
+                            continue;
+                        }
                         // Mesh Data
                         std::vector<uint32_t> structureVertexIndices;
                         std::vector<glm::vec2> structureUVs;
@@ -422,34 +431,20 @@ namespace LibOpenNFS::NFS2 {
                         std::vector<glm::vec4> structureShadingData;
                         std::vector<glm::vec3> structureNormals;
 
-                        // Find the structure reference that matches this structure, else use block default
-                        glm::ivec3 structureReferenceCoordinates = trkFile.blockReferenceCoords[rawTrackBlock.serialNum];
-                        bool refCoordsFound = false;
+                        glm::ivec3 structureReferenceCoordinates{};
                         std::vector<AnimKeyframe> animKeyframes;
-                        uint16_t animDelay;
-
-                        for (auto &structureReference : structureReferences) {
-                            // Only check fixed type structure references
-                            if (structureReference.structureRef == structureIdx) {
-                                if (structureReference.recType == 1 || structureReference.recType == 4) {
-                                    structureReferenceCoordinates = structureReference.refCoordinates;
-                                    refCoordsFound = true;
-                                    break;
-                                }
-                                if (structureReference.recType == 3) {
-                                    // For now, if animated, use position 0 of animation sequence
-                                    structureReferenceCoordinates = structureReference.animKeyframes[0].pt;
-                                    refCoordsFound = true;
-                                    animKeyframes = structureReference.animKeyframes;
-                                    animDelay = structureReference.animDelay;
-                                    break;
-                                }
-                            }
+                        uint16_t animDelay{};
+                        if (placement.recType == 3) {
+                            if (placement.animKeyframes.empty()) continue;
+                            structureReferenceCoordinates = placement.animKeyframes.front().pt;
+                            animKeyframes = placement.animKeyframes;
+                            animDelay = placement.animDelay;
+                        } else if (placement.recType == 1 || placement.recType == 4) {
+                            structureReferenceCoordinates = placement.refCoordinates;
+                        } else {
+                            continue;
                         }
-                        if (!refCoordsFound) {
-                            LogWarning("Couldn't find a reference coordinate for Structure %d in TB %d", structureIdx,
-                                       rawTrackBlock.serialNum);
-                        }
+                        if (structures[structureIdx].nVerts < 3 || structures[structureIdx].nPoly == 0) continue;
                         for (uint16_t vertIdx = 0; vertIdx < structures[structureIdx].nVerts; ++vertIdx) {
                             structureVertices.emplace_back((256.f * Utils::PointToVec(structures[structureIdx].vertexTable[vertIdx])) *
                                                            TRACK_SCALE_FACTOR);
@@ -483,14 +478,19 @@ namespace LibOpenNFS::NFS2 {
                         auto structureModel = TrackGeometry(structureVertices, structureNormals, structureUVs, structureTextureIndices,
                                                             structureVertexIndices, structureShadingData,
                                                             Utils::PointToVec(structureReferenceCoordinates) * TRACK_SCALE_FACTOR);
+                        uint32_t const entityId = (rawTrackBlock.serialNum << 16) | static_cast<uint32_t>(trackBlock.objects.size());
                         if (animKeyframes.empty()) {
-                            trackBlock.objects.emplace_back(rawTrackBlock.serialNum + structureIdx, EntityType::OBJ_POLY, structureModel,
+                            trackBlock.objects.emplace_back(entityId, EntityType::OBJ_POLY, structureModel,
                                                             0);
                         } else {
-                            trackBlock.objects.emplace_back(rawTrackBlock.serialNum + structureIdx, EntityType::OBJ_POLY, structureModel,
+                            trackBlock.objects.emplace_back(entityId, EntityType::OBJ_POLY, structureModel,
                                                             animKeyframes, animDelay, 0);
                             if constexpr (std::is_same_v<Platform, PC>) DecodeAnimation(trackBlock.objects.back());
                         }
+                        if (placement.trackObjectIndex &&
+                            !ApplyTrackObjectCollision(trackBlock.objects.back(), placement, collisionObjects))
+                            LogWarning("Invalid XBID 11 object index %u in track block %u", *placement.trackObjectIndex,
+                                       rawTrackBlock.serialNum);
                     }
                 }
 

@@ -25,8 +25,12 @@ bool StructureRefBlock::_SerializeIn(std::ifstream &ifstream) {
         animKeyframes.resize(animLength);
         onfs_check(safe_read(ifstream, animKeyframes));
     } else if (recType == 4) {
-        // 4 Component PSX Vert data? TODO: Restructure to allow the 4th component to be read
+        // Static mesh placement linked to the block's XBID 11 collision record.
+        onfs_check(recSize >= 20);
         onfs_check(safe_read(ifstream, refCoordinates));
+        uint32_t index;
+        onfs_check(safe_read(ifstream, index));
+        trackObjectIndex = index;
     } else {
         LogDebug("Unknown Structure Reference type: %d Size: %d StructRef: %d", (int)recType, (int)recSize, (int)structureRef);
         return true;

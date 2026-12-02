@@ -26,9 +26,10 @@ namespace LibOpenNFS::NFS2 {
             std::swap(width, height);
         }
         for (size_t pixel = 0; pixel < pixels.size(); pixel += 4) {
-            // Green is the authored paint ramp. PS1 quantization can leave
-            // small equal red/blue components at the edges of that ramp.
-            if (pixels[pixel] == pixels[pixel + 2] && pixels[pixel + 1] > 2 * unsigned(pixels[pixel])) {
+            // Use the same green material classification as GEO faces. Mixed
+            // paint/detail edges in PS1 palettes need not have equal red/blue.
+            uint32_t const rgb = pixels[pixel] | (uint32_t(pixels[pixel + 1]) << 8) | (uint32_t(pixels[pixel + 2]) << 16);
+            if (PaintSelector(rgb) == PrimaryPaintAlpha) {
                 pixels[pixel] = pixels[pixel + 2] = pixels[pixel + 1];
                 if (pixels[pixel + 3])
                     pixels[pixel + 3] = PrimaryPaintAlpha;

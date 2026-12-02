@@ -54,6 +54,11 @@ template <typename Platform> bool ExtraObjectBlock<Platform>::_SerializeIn(std::
         laneData.resize(nLanes);
         onfs_check(safe_read(ifstream, laneData));
         break;
+    case TRACK_OBJECT_BLOCK_ID:
+        onfs_check(recSize >= 8u + uint32_t(nRecords) * sizeof(TrackObject));
+        trackObjects.resize(nRecords);
+        onfs_check(safe_read(ifstream, trackObjects));
+        break;
     // case 10: // PS1 Specific id, Misc purpose
     // {
     // std::cout << "id 10 NStruct: " << nRecords << std::endl;

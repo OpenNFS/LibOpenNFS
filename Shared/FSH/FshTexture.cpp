@@ -194,7 +194,7 @@ namespace LibOpenNFS::Shared {
             for (size_t x = 0; x < m_width; ++x) {
                 auto const packed = m_rawData[y * rowBytes + x / 2];
                 unsigned const index = (packed >> ((x & 1) * 4)) & 15;
-                output[y * m_width + x] = m_palette[index].ToARGB32();
+                output[y * m_width + x] = index < m_palette.Size() ? m_palette[index].ToARGB32() : 0;
             }
     }
 
@@ -202,8 +202,13 @@ namespace LibOpenNFS::Shared {
         size_t const rowBytes = m_format == PixelFormat::Indexed8BitPSH ? ((size_t(m_width)+1)/2)*2 : m_width;
         if (m_rawData.size() < rowBytes*m_height) throw std::runtime_error("Truncated 8-bit texture");
         for (size_t y=0; y<m_height; ++y)
-            for (size_t x=0; x<m_width; ++x)
-                output[y*m_width+x] = m_palette[m_rawData[y*rowBytes+x]].ToARGB32();
+            for (size_t x=0; x<m_width; ++x) {
+                auto const index = m_rawData[y*rowBytes+x];
+                // NFS2 textures can use index 255 with a shorter local palette
+                // (e.g. Proving Grounds texture 0008 has 128 colours). Missing
+                // entries have no defined colour; render them transparent.
+                output[y*m_width+x] = index < m_palette.Size() ? m_palette[index].ToARGB32() : 0;
+            }
     }
 
     void FshTexture::ConvertARGB32(std::vector<uint32_t> &output) const {

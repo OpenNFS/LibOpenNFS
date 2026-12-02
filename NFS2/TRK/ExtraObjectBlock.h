@@ -17,7 +17,7 @@ namespace LibOpenNFS {
             STRUCTURE_BLOCK_ID       = 8,
             LANE_BLOCK_ID            = 9,
             UNKNOWN_BLOCK_ID_A       = 10,
-            UNKNOWN_BLOCK_ID_B       = 11,
+            TRACK_OBJECT_BLOCK_ID    = 11,
             UNKNOWN_BLOCK_ID_C       = 12,
             VROAD_BLOCK_ID           = 13,
             UNKNOWN_BLOCK_ID_D       = 14,
@@ -58,6 +58,18 @@ namespace LibOpenNFS {
         };
 
         // ---- TRK Specific Extra Blocks ----
+        // XBID 11. Positions and collision dimensions are retained verbatim;
+        // placement type 4 links to this table by its local record index.
+        struct TrackObject {
+            glm::ivec3 position;
+            uint16_t radius;
+            uint16_t objectId;
+            uint8_t height;
+            uint8_t reserved;
+            uint8_t placementHint;
+            uint8_t type; // 2 = knockable; other types remain solid.
+        };
+        static_assert(sizeof(TrackObject) == 20);
         // Matches number of NP1 polygons in corresponding trackblock
         struct POLY_TYPE {
             // XBID = 5
@@ -97,6 +109,7 @@ namespace LibOpenNFS {
 
             // ONFS attribute
             NFSVersion version;
+            std::vector<TrackObject> trackObjects;
 
             // Raw file data
             uint32_t recSize  = 0;

@@ -54,6 +54,8 @@ namespace LibOpenNFS {
             // Primary, secondary, interior and driver palette selectors stored
             // in texture alpha. Negative values retain the legacy material path.
             glm::vec4 paintAlphaCodes{-1.f};
+            // Depth-only allowance for wheel overlays on models with closed wheel arches.
+            float wheelDepthBiasMetres{};
             std::vector<CarGeometry> meshes;
             struct Cockpit {
                 glm::vec3 eyePosition{0, .6f, 0};
